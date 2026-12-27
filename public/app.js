@@ -48,6 +48,7 @@ async function zeige() {
   const w = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent), v = Object.hasOwn(V, w[0]) ? w[0] : null;
   leiste.hidden = false;
   leiste.querySelectorAll('a').forEach((a, i) => { if (i === (w[0] === 'push' ? 1 : 0)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  document.querySelectorAll('dialog[open]').forEach(d => d.close());
   linien(v ? V[v].p : [.84, .24]);
   try {
     const s = v ? await vulkan(v, w[1] === 'archiv' || w[1] === 'webcams' && V[v].cam ? w[1] : 'diagramme') : w[0] === 'archiv' && w[1] ? await ereignis(w[1]) : w[0] === 'push' ? await push() : await start();
@@ -68,6 +69,9 @@ function anmelden() {
     h('img', { src: '/logo.svg', alt: 'Seismos' }), h('label', { for: 'code' }, 'Zugangscode'), i, h('button', { class: 'knopf' }, 'Öffnen'), f));
 }
 
+const warnfenster = (k, w) => fenster(k.name, w.titel, h('div', { class: 'stufe s' + w.stufe }, h('i'), STUFE[w.stufe]), h('div', { class: 'text' }, h('p', {}, w.text)),
+  h('p', { class: 'quelle' }, w.url ? link(w.url, w.quelle) : w.quelle), h('a', { class: 'knopf', href: w.id ? '#/archiv/' + encodeURIComponent(w.id) : '#/' + k.id }, w.id ? 'Diagramm zum Ereignis' : `Zu ${k.name}`));
+
 async function start() {
   const d = await api('uebersicht'), ruhig = d.filter(k => !k.warnungen.length).map(k => k.name);
   return [kopf(), h('div', { class: 'karten' }, d.map(k => h('a', { class: 'karte', href: '#/' + k.id },
@@ -77,7 +81,7 @@ async function start() {
     h('div', { class: 'stufe s' + k.stufe }, h('i'), STUFE[k.stufe])))),
   h('section', { class: 'warnungen' }, h('h2', { class: 'gross' }, 'Warnmeldungen'),
     d.filter(k => k.warnungen.length).sort((a, b) => b.stufe - a.stufe).map(k => h('article', { class: 'warnung w' + k.stufe }, h('h3', {}, h('a', { href: '#/' + k.id }, k.name)),
-      k.warnungen.map(w => h('div', { class: 'meldung' }, h('div', { class: 'stufe s' + w.stufe }, h('i'), w.stufe === 2 ? 'Akut' : 'Erhöht'), h('h4', {}, w.id ? h('a', { href: '#/archiv/' + encodeURIComponent(w.id) }, w.titel) : w.titel), h('p', {}, w.text), h('small', {}, w.url ? link(w.url, w.quelle) : w.quelle))))),
+      k.warnungen.map(w => h('button', { class: 'meldung s' + w.stufe, 'aria-haspopup': 'dialog', onclick: () => warnfenster(k, w) }, h('i'), h('b', {}, w.titel))))),
     ruhig.length ? h('p', { class: 'ruhig' }, `${ruhig.join(' und ')}: keine Warnmeldungen.`) : ''),
   h('p', { class: 'hinweis' }, 'Die Einstufung ist eine eigene Auswertung offener Messdaten und keine amtliche Warnung. Maßgeblich sind INGV und Zivilschutz.')];
 }
@@ -86,7 +90,16 @@ const kopfVulkan = (v, b) => [kopf(), h('a', { class: 'zurueck', href: '#/' }, '
   h('nav', { class: 'reiter', 'aria-label': 'Bereiche ' + V[v].name }, Object.keys(BEREICH).filter(k => k !== 'webcams' || V[v].cam).map(k => h('a', { href: `#/${v}${k === 'diagramme' ? '' : '/' + k}`, 'aria-current': k === b && 'page' }, BEREICH[k])))];
 const titel = (kat, a, b) => [h('div', { class: 'kicker' }, K[kat]), h('h2', { class: 'gross' }, a, h('em', {}, b))];
 const achse = (l, r) => h('div', { class: 'achse' }, h('b', {}, l), h('span', {}, r));
-const texte = a => h('section', { class: 'text' }, a.bild.length ? [h('h3', {}, 'Was du siehst'), a.bild.map(x => h('p', {}, x))] : [], h('h3', {}, 'Was zu erwarten ist'), h('p', {}, a.ausblick));
+/** Fenster, das von unten aufgeht. Schließt per Knopf, Tippen daneben oder Escape. */
+function fenster(kicker, titel, ...inhalt) {
+  const d = document.getElementById('blatt');
+  d.replaceChildren(h('div', { class: 'blattkopf' }, h('div', { class: 'kicker' }, kicker), h('button', { class: 'zu', onclick: () => d.close() }, 'Schließen')), h('h2', { id: 'blatt-titel' }, titel), ...inhalt.flat(Infinity).filter(x => x));
+  d.showModal(); d.scrollTop = 0;
+}
+/** Zwei schmale Zeilen unter jedem Diagramm, die Einzelheiten öffnen sich als Fenster. */
+const texte = (name, a, mehr = []) => h('div', { class: 'zeilen' },
+  h('button', { 'aria-haspopup': 'dialog', onclick: () => fenster(name, 'Was du siehst', a.haupt && h('p', { class: 'kern' }, a.haupt), a.neben && h('p', { class: 'neben' }, a.neben), h('div', { class: 'text' }, a.bild.map(x => h('p', {}, x))), mehr) }, h('b', {}, 'Was du siehst')),
+  h('button', { 'aria-haspopup': 'dialog', onclick: () => fenster(name, 'Was zu erwarten ist', h('p', { class: 'kern' }, a.kurz + '.'), h('div', { class: 'text' }, h('p', {}, a.ausblick))) }, h('span', {}, 'Zu erwarten'), h('b', {}, a.kurz)));
 const tabelle = (kopfz, z) => h('details', {}, h('summary', {}, 'Werte als Tabelle'), h('table', {}, h('tr', {}, kopfz.map(x => h('th', { scope: 'col' }, x))), z.map(r => h('tr', {}, r.map(x => h('td', {}, x))))));
 const link = (u, t) => h('a', { href: u, target: '_blank', rel: 'noopener' }, t);
 
@@ -118,29 +131,26 @@ async function abschnitt(v, kat, warten) {
 
 function ansicht(v, kat, d, zeit) {
   const a = d.analyse, P = d.punkte, bis = d.bis, von = d.von;
-  const satz = [h('p', { class: 'kern' }, a.haupt), a.neben && h('p', { class: 'neben' }, a.neben)];
   const spanne = `${tag(von)}, ${uhr(von)} Uhr bis ${tag(bis)}, ${uhr(bis)} Uhr`;
   const t = titel(kat, a.titel, a.unter), O = 'Ortszeit in Italien';
   if (kat === 'beben') {
     const max = Math.max(...P.map(p => p.v)), g = v === 'flegrei' || v === 'vesuv';
-    return [...t, zeit, achse(g ? 'Magnitude (Md)' : 'Magnitude', O), diagramm({ von, bis, punkte: P, max: Math.max(3, Math.ceil(max)), schritt: 1, betont: p => p.v >= 3 || p.v === max, praefix: 'Magnitude ', tipp: p => p.tiefe == null ? '' : zahl(p.tiefe) + ' km tief', titel: `${a.titel} ${a.unter}` }), ...satz,
-      h('p', { class: 'quelle' }, `Eigene Auswertung · ${spanne}`, h('br'), g ? 'Vorläufige Daten · INGV, Osservatorio Vesuviano · GOSSIP' : 'Vorläufige Daten · INGV, Erdbebendienst (FDSN)'), texte(a),
-      tabelle(['Zeit', 'Tiefe', 'Magnitude'], [...P].reverse().slice(0, 150).map(p => [lang(p.t), p.tiefe == null ? '–' : zahl(p.tiefe) + ' km', zahl(p.v)]))];
+    return [...t, zeit, achse(g ? 'Magnitude (Md)' : 'Magnitude', O), diagramm({ von, bis, punkte: P, max: Math.max(3, Math.ceil(max)), schritt: 1, betont: p => p.v >= 3 || p.v === max, praefix: 'Magnitude ', tipp: p => p.tiefe == null ? '' : zahl(p.tiefe) + ' km tief', titel: `${a.titel} ${a.unter}` }),
+      texte(K[kat], a, [h('p', { class: 'quelle' }, `Eigene Auswertung · ${spanne}`, h('br'), g ? 'Vorläufige Daten · INGV, Osservatorio Vesuviano · GOSSIP' : 'Vorläufige Daten · INGV, Erdbebendienst (FDSN)'), tabelle(['Zeit', 'Tiefe', 'Magnitude'], [...P].reverse().slice(0, 150).map(p => [lang(p.t), p.tiefe == null ? '–' : zahl(p.tiefe) + ' km', zahl(p.v)]))])];
   }
   if (kat === 'tremor') {
     const m = P.length ? Math.max(...P.map(p => p.v)) : 0;
-    return [...t, zeit, achse('Bodenschwingung (µm/s)', O), diagramm({ von, bis, punkte: P, art: 'flaeche', luecke: d.h > 24 ? 2 * 36e5 : 40 * 6e4, basis: d.basis, betont: p => p.v === m, einheit: 'µm/s', stellen: 1, titel: 'Tremorverlauf' }), ...satz,
-      h('p', { class: 'quelle' }, `Eigene Berechnung · 0,5 bis 5 Hz · Station ${d.station || '–'}`, h('br'), 'Rohsignale: INGV, Netz IV (EIDA)'), texte(a),
-      tabelle(['Zeit', 'µm/s'], [...P].reverse().slice(0, 100).map(p => [lang(p.t), zahl(p.v, 2)]))];
+    return [...t, zeit, achse('Bodenschwingung (µm/s)', O), diagramm({ von, bis, punkte: P, art: 'flaeche', luecke: d.h > 24 ? 2 * 36e5 : 40 * 6e4, basis: d.basis, betont: p => p.v === m, einheit: 'µm/s', stellen: 1, titel: 'Tremorverlauf' }),
+      texte(K[kat], a, [h('p', { class: 'quelle' }, `Eigene Berechnung · 0,5 bis 5 Hz · Station ${d.station || '–'}`, h('br'), 'Rohsignale: INGV, Netz IV (EIDA)'), tabelle(['Zeit', 'µm/s'], [...P].reverse().slice(0, 100).map(p => [lang(p.t), zahl(p.v, 2)]))])];
   }
   if (kat === 'waerme') {
     const m = P.length ? Math.max(...P.map(p => p.v)) : 0;
-    return [...t, achse('Strahlungsleistung (MW)', O), diagramm({ von, bis, punkte: P, betont: p => p.v === m, einheit: 'MW', tipp: p => `${p.n} Punkte`, titel: 'Wärmesignale' }), ...satz,
-      h('p', { class: 'quelle' }, 'Satelliten NOAA-20 und NOAA-21 · NASA FIRMS, vorläufig', h('br'), 'Aufzeichnung in Seismos seit 20. Dezember 2026'), texte(a), tabelle(['Überflug', 'Punkte', 'MW'], [...P].reverse().map(p => [lang(p.t), p.n, zahl(p.v)]))];
+    return [...t, achse('Strahlungsleistung (MW)', O), diagramm({ von, bis, punkte: P, betont: p => p.v === m, einheit: 'MW', tipp: p => `${p.n} Punkte`, titel: 'Wärmesignale' }),
+      texte(K[kat], a, [h('p', { class: 'quelle' }, 'Satelliten NOAA-20 und NOAA-21 · NASA FIRMS, vorläufig', h('br'), 'Aufzeichnung in Seismos seit 20. Dezember 2026'), tabelle(['Überflug', 'Punkte', 'MW'], [...P].reverse().map(p => [lang(p.t), p.n, zahl(p.v)]))])];
   }
   const l = P.at(-1);
-  return [...t, achse('Hebung (mm pro Monat)', 'Wochenbulletins'), diagramm({ von: von - 5 * TAG, bis: bis + 5 * TAG, punkte: P, max: 10, betont: p => p === l || p.v === Math.max(...P.map(q => q.v)) && p === P.find(q => q.v === p.v), stellen: 0, einheit: 'mm pro Monat', nurTag: true, tipp: p => `±${zahl(p.err, 0)} mm`, titel: 'Bodenhebung' }), ...satz,
-    h('p', { class: 'quelle' }, 'INGV, Osservatorio Vesuviano · ', l && link(l.url, 'aktuelles Wochenbulletin (PDF)')), texte(a), tabelle(['Bulletin', 'Unsicherheit', 'mm pro Monat'], [...P].reverse().map(p => [new Date(p.t).toLocaleDateString('de-DE'), '±' + zahl(p.err, 0), zahl(p.v, 0)]))];
+  return [...t, achse('Hebung (mm pro Monat)', 'Wochenbulletins'), diagramm({ von: von - 5 * TAG, bis: bis + 5 * TAG, punkte: P, max: 10, betont: p => p === l || p.v === Math.max(...P.map(q => q.v)) && p === P.find(q => q.v === p.v), stellen: 0, einheit: 'mm pro Monat', nurTag: true, tipp: p => `±${zahl(p.err, 0)} mm`, titel: 'Bodenhebung' }),
+      texte(K[kat], a, [h('p', { class: 'quelle' }, 'INGV, Osservatorio Vesuviano · ', l && link(l.url, 'aktuelles Wochenbulletin (PDF)')), tabelle(['Bulletin', 'Unsicherheit', 'mm pro Monat'], [...P].reverse().map(p => [new Date(p.t).toLocaleDateString('de-DE'), '±' + zahl(p.err, 0), zahl(p.v, 0)]))])];
 }
 
 async function so2(v) {
@@ -152,14 +162,16 @@ async function so2(v) {
   const bild = h('img', { alt: '' }), cap = h('p', { class: 'quelle' });
   const setze = p => { bild.src = karte(p.tag); bild.alt = `Schwefeldioxid über Sizilien am ${tag(p.t)}`; cap.textContent = `Karte vom ${tag(p.t)}: Je heller das Blau, desto mehr Schwefeldioxid.`; };
   setze(wahl);
-  const knoepfe = h('div', { class: 'zeit', role: 'group', 'aria-label': 'Kartentag' }, P.slice(-7).map(p => h('button', { 'aria-pressed': String(p === wahl), onclick: e => { knoepfe.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', 'false')); e.currentTarget.setAttribute('aria-pressed', 'true'); setze(p); } }, tag(p.t))));
+  const knoepfe = h('div', { class: 'zeit', role: 'group', 'aria-label': 'Kartentag' }, P.slice(-6).map(p => h('button', { 'aria-pressed': String(p === wahl), onclick: e => { knoepfe.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', 'false')); e.currentTarget.setAttribute('aria-pressed', 'true'); setze(p); } }, tag(p.t))));
   const mittel = P.reduce((a, b) => a + b.v, 0) / P.length;
   return [...titel('so2', `${zahl(l.v)} DU`, l.tag === tage.at(-1) ? 'Schwefeldioxid heute' : 'Schwefeldioxid zuletzt'), achse('SO₂ (Dobson-Einheiten)', 'Tageswerte'),
     diagramm({ von: P[0].t - .48 * TAG, bis: l.t + .4 * TAG, punkte: P, betont: p => p === m, einheit: 'DU', nurTag: true, max: 4, titel: 'Schwefeldioxid am Ätna' }),
-    h('p', { class: 'kern' }, `Am ${tag(m.t)} war die Gaswolke mit ${zahl(m.v)} DU am stärksten.`), h('p', { class: 'neben' }, l.v > mittel * 1.5 ? 'Zuletzt liegt der Wert über dem Zwei-Wochen-Mittel.' : 'Zuletzt liegt der Wert im Rahmen der zwei Wochen.'),
     knoepfe, h('div', { class: 'karteso2' }, bild), cap,
-    texte({ bild: ['Gezeigt ist der kräftigste Bereich im Umkreis von rund 50 Kilometern um den Gipfel.'], ausblick: 'Der Ätna gibt ständig Schwefeldioxid ab. Mehrere hohe Tage in Folge sprechen für stärkeres Entgasen. Wolken und Rauschen verfälschen einzelne Tage, ein einzelner Wert sagt daher wenig.' }),
-    h('p', { class: 'quelle' }, 'Sentinel-5P/TROPOMI über NASA GIBS · Werte aus den Kartenfarben geschätzt'), tabelle(['Tag', 'DU'], [...P].reverse().map(p => [tag(p.t), zahl(p.v)]))];
+    texte(K.so2, {
+      haupt: `Am ${tag(m.t)} war die Gaswolke mit ${zahl(m.v)} DU am stärksten.`, neben: l.v > mittel * 1.5 ? 'Zuletzt liegt der Wert über dem Zwei-Wochen-Mittel.' : 'Zuletzt liegt der Wert im Rahmen der zwei Wochen.',
+      bild: ['Gezeigt ist der kräftigste Bereich im Umkreis von rund 50 Kilometern um den Gipfel.'], kurz: 'Weiter schwankende Werte',
+      ausblick: 'Der Ätna gibt ständig Schwefeldioxid ab. Mehrere hohe Tage in Folge sprechen für stärkeres Entgasen. Wolken und Rauschen verfälschen einzelne Tage, ein einzelner Wert sagt daher wenig.',
+    }, [h('p', { class: 'quelle' }, 'Sentinel-5P/TROPOMI über NASA GIBS · Werte aus den Kartenfarben geschätzt'), tabelle(['Tag', 'DU'], [...P].reverse().map(p => [tag(p.t), zahl(p.v)]))])];
 }
 
 const CAM = { Sct: 'Wärmekamera', Emot: 'Wärmekamera', Emov: 'Sichtkamera' };
@@ -199,7 +211,7 @@ async function ereignis(id) {
     const s = () => { im.src = vor[i].src; sl.value = i; cap.textContent = `Zeitraffer, Bild von ${uhr(e.bilder[i])} Uhr`; }; s(); sl.addEventListener('input', () => { spielt = false; i = +sl.value; s(); });
     const iv = setInterval(() => { if (spielt) { i = (i + 1) % vor.length; s(); } }, 220); aufraeumen.push(() => clearInterval(iv)); out.push(h('div', { class: 'film' }, im), sl, cap);
   }
-  out.push(achse(kat === 'beben' ? 'Magnitude' : 'Bodenschwingung (µm/s)', 'Sechs Stunden davor und danach'), diagramm({ von: d.von, bis: d.bis, punkte: d.punkte, art: kat === 'tremor' ? 'flaeche' : 'stiele', basis: d.basis, max: kat === 'beben' ? Math.max(3, Math.ceil(max)) : 0, schritt: kat === 'beben' ? 1 : 0, betont: p => p.v === max || kat === 'beben' && p.v >= 3, titel: e.title }), texte(a));
+  out.push(achse(kat === 'beben' ? 'Magnitude' : 'Bodenschwingung (µm/s)', 'Sechs Stunden davor und danach'), diagramm({ von: d.von, bis: d.bis, punkte: d.punkte, art: kat === 'tremor' ? 'flaeche' : 'stiele', basis: d.basis, max: kat === 'beben' ? Math.max(3, Math.ceil(max)) : 0, schritt: kat === 'beben' ? 1 : 0, betont: p => p.v === max || kat === 'beben' && p.v >= 3, titel: e.title }), texte(V[e.vulkan].name, a));
   return out;
 }
 
@@ -226,7 +238,7 @@ async function push() {
 }
 const NAME = n => { const [a, b] = n.split('-'); return ({ beben: 'Beben', tremor: 'Tremor', kamera: 'Kamera', vona: 'Flugwarnungen', waerme: 'Wärme', hebung: 'Bodenhebung', aufnahmen: 'Archivbilder' }[a] || a) + (V[b] ? ' ' + V[b].name : b ? ' ' + b : ''); };
 
-document.getElementById('lupe').addEventListener('click', e => { if (e.target.tagName === 'DIALOG') e.target.close(); });
+document.querySelectorAll('dialog').forEach(d => d.addEventListener('click', e => { if (e.target === d) d.close(); }));
 addEventListener('hashchange', zeige);
 let zuletzt = Date.now();
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - zuletzt > 5 * 6e4 && !leiste.hidden) zeige(); zuletzt = Date.now(); });

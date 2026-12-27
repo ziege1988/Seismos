@@ -15,13 +15,14 @@ const median = a => { const s = [...a].sort((x, y) => x - y); return s.length ? 
 export function bebenAnalyse(v, h, q, auto, mittel) {
   const c = VULKANE[v], n = q.length;
   const kopf = { titel: `${n} Beben`, unter: zeitraum(h) };
+  const kurz = n && Math.max(...q.map(x => x.mag)) >= 3 ? 'Weitere Nachbeben möglich' : v === 'stromboli' ? 'Selten Beben' : 'Weitere schwache Beben';
   const ausblick = n && Math.max(...q.map(x => x.mag)) >= 3
     ? 'Nach Beben dieser Stärke folgen in den nächsten Stunden häufig weitere, meist schwächere. Ein stärkeres ist nicht ausgeschlossen, lässt sich aber nicht vorhersagen.'
     : v === 'flegrei' ? 'Schwache Beben und kurze Schwärme gehören hier zur laufenden Bodenhebung. Einzelne spürbare Beben sind jederzeit möglich. Ein Hinweis auf einen Ausbruch lässt sich aus der Bebenzahl allein nicht ableiten.'
       : v === 'vesuv' ? 'Einzelne schwache, flache Beben unter dem Krater sind am Vesuv normal. Aus der Bebenzahl allein lässt sich kein Ausbruch ableiten.'
         : v === 'etna' ? 'Schwache Beben sind am Ätna alltäglich. Für die Ausbruchsaktivität ist der Tremor aussagekräftiger.'
           : 'Beben ab Magnitude 1 sind am Stromboli selten. Maßgeblich für seine Aktivität ist der Tremor.';
-  if (!n) return { ...kopf, titel: 'Keine Beben', haupt: 'In diesem Zeitraum ist kein Beben mit Magnitude gelistet.', neben: auto ? `${auto} automatische Meldungen warten noch auf Prüfung.` : '', bild: ['Es gibt nichts Auffälliges zu sehen.'], ausblick };
+  if (!n) return { ...kopf, titel: 'Keine Beben', haupt: 'In diesem Zeitraum ist kein Beben mit Magnitude gelistet.', neben: auto ? `${auto} automatische Meldungen warten noch auf Prüfung.` : '', bild: ['Es gibt nichts Auffälliges zu sehen.'], ausblick, kurz };
   const max = q.reduce((a, b) => (b.mag > a.mag ? b : a));
   const stark = q.filter(x => x.mag >= 3).length, schwach = q.filter(x => x.mag < 1).length;
   const bild = [];
@@ -36,45 +37,50 @@ export function bebenAnalyse(v, h, q, auto, mittel) {
   const tief = median(q.filter(x => x.depth != null).map(x => x.depth));
   if (tief != null) bild.push(`Die typische Herdtiefe lag bei ${de(tief, tief < 10 ? 1 : 0)} Kilometern.`);
   if (auto) bild.push(`${auto} automatische ${auto === 1 ? 'Meldung hat' : 'Meldungen haben'} noch keine Magnitude und ${auto === 1 ? 'fehlt' : 'fehlen'} im Diagramm.`);
-  return { ...kopf, haupt: `${wann(max.t, h)} war das stärkste Beben mit Magnitude ${de(max.mag)}.`, neben: max.depth == null ? '' : `Der Bebenherd lag ${tiefe(max.depth)}.`, bild, ausblick };
+  return { ...kopf, haupt: `${wann(max.t, h)} war das stärkste Beben mit Magnitude ${de(max.mag)}.`, neben: max.depth == null ? '' : `Der Bebenherd lag ${tiefe(max.depth)}.`, bild, ausblick, kurz };
 }
 
 export function tremorAnalyse(v, h, p, basis) {
   const kopf = { titel: 'Tremor', unter: zeitraum(h) };
+  let kurz = v === 'stromboli' ? 'Kleine Ausbrüche wie üblich' : 'Keine auffällige Änderung';
   const ausblick = v === 'stromboli'
     ? 'Der Stromboli ist dauerhaft aktiv, kleine Ausbrüche alle paar Minuten sind normal. Steigt der Tremor über Stunden stark an, sind kräftigere Ausbrüche oder Lavaströme möglich.'
     : 'Ein rascher, anhaltender Anstieg des Tremors geht am Ätna oft Lavafontänen voraus. Schwankungen durch Wind und Wetter an der Gipfelstation sind normal.';
-  if (!p.length || !basis) return { ...kopf, titel: 'Keine Daten', haupt: 'Für diesen Zeitraum liegen noch keine Signale vor.', neben: '', bild: [], ausblick, faktor: null };
+  if (!p.length || !basis) return { ...kopf, titel: 'Keine Daten', haupt: 'Für diesen Zeitraum liegen noch keine Signale vor.', neben: '', bild: [], ausblick, kurz: 'Noch keine Einschätzung', faktor: null };
   const jetzt = median(p.slice(-3).map(x => x.v)), f = jetzt / basis, max = p.reduce((a, b) => (b.v > a.v ? b : a));
   const wort = f >= TREMOR.faktor ? 'Stark erhöht' : f >= TREMOR.erhoeht ? 'Erhöht' : f <= 0.6 ? 'Ruhig' : 'Normal';
   const k = Math.max(6, p.length >> 2), vor = median(p.slice(-2 * k, -k).map(x => x.v)), nun = median(p.slice(-k).map(x => x.v));
   const trend = nun / vor > 1.25 ? 'Zuletzt steigt er an.' : nun / vor < 0.8 ? 'Zuletzt geht er zurück.' : 'Zuletzt verläuft er gleichmäßig.';
+  if (f >= TREMOR.erhoeht) kurz = v === 'stromboli' ? 'Kräftigere Ausbrüche möglich' : 'Lavafontänen möglich';
   return {
     ...kopf, titel: wort, faktor: f, unter: `${de(f)}-fach des Üblichen`,
     haupt: `Der Tremor liegt aktuell bei ${de(jetzt)} µm/s.`, neben: trend,
-    bild: [`Üblich sind an dieser Station ${de(basis)} µm/s (Median der letzten sieben Tage).`, `Der höchste Wert lag am ${datum(max.t)} um ${uhr(max.t)} Uhr bei ${de(max.v)} µm/s.`], ausblick,
+    bild: [`Üblich sind an dieser Station ${de(basis)} µm/s (Median der letzten sieben Tage).`, `Der höchste Wert lag am ${datum(max.t)} um ${uhr(max.t)} Uhr bei ${de(max.v)} µm/s.`], ausblick, kurz,
   };
 }
 
 export function waermeAnalyse(v, p) {
   const kopf = { titel: `${p.length} ${p.length === 1 ? 'Überflug' : 'Überflüge'}`, unter: 'mit Signal in 30 Tagen' };
+  const kurz = v === 'stromboli' ? 'Weitere Wärmesignale' : p.length ? 'Weitere Signale möglich' : 'Vorerst kein Lavasignal';
   const ausblick = 'Satelliten überfliegen den Gipfel nur wenige Male am Tag, und Wolken verdecken das Signal. Eine Lücke bedeutet daher nicht, dass keine Lava zu sehen war.';
-  if (!p.length) return { ...kopf, titel: 'Kein Signal', unter: 'in 30 Tagen', haupt: 'Die Satelliten haben am Gipfel keine Wärme erkannt.', neben: '', bild: [], ausblick };
+  if (!p.length) return { ...kopf, titel: 'Kein Signal', unter: 'in 30 Tagen', haupt: 'Die Satelliten haben am Gipfel keine Wärme erkannt.', neben: '', bild: [], ausblick, kurz };
   const max = p.reduce((a, b) => (b.v > a.v ? b : a)), l = p[p.length - 1];
-  return { ...kopf, haupt: `Am ${datum(max.t)} war das Signal mit ${de(max.v)} Megawatt am stärksten.`, neben: `Zuletzt am ${datum(l.t)} um ${uhr(l.t)} Uhr: ${de(l.v)} Megawatt.`, bild: [v === 'stromboli' ? 'Regelmäßige schwache Wärmesignale passen zu den glühenden Schloten des Stromboli.' : 'Wärmesignale am Gipfel deuten auf Lava oder heiße Schlote nahe der Oberfläche hin.', 'Der Wert fasst alle Wärmepunkte eines Überflugs zusammen.'], ausblick };
+  return { ...kopf, haupt: `Am ${datum(max.t)} war das Signal mit ${de(max.v)} Megawatt am stärksten.`, neben: `Zuletzt am ${datum(l.t)} um ${uhr(l.t)} Uhr: ${de(l.v)} Megawatt.`, bild: [v === 'stromboli' ? 'Regelmäßige schwache Wärmesignale passen zu den glühenden Schloten des Stromboli.' : 'Wärmesignale am Gipfel deuten auf Lava oder heiße Schlote nahe der Oberfläche hin.', 'Der Wert fasst alle Wärmepunkte eines Überflugs zusammen.'], ausblick, kurz };
 }
 
 export function hebungAnalyse(p, gesamt) {
   const kopf = { titel: '–', unter: 'pro Monat' };
+  let kurz = 'Hebung hält an';
   const ausblick = 'Die Hebung verläuft in Phasen. Wird sie schneller, nehmen Beben häufig zu. Der jeweils neueste Wert ist laut INGV oft noch vorläufig.';
-  if (!p.length) return { ...kopf, haupt: 'Noch kein Bulletin eingelesen.', neben: '', bild: [], ausblick };
+  if (!p.length) return { ...kopf, haupt: 'Noch kein Bulletin eingelesen.', neben: '', bild: [], ausblick, kurz };
   const l = p[p.length - 1], vor = [...p].reverse().find(x => x.t <= l.t - 28 * TAG);
   const dv = vor ? l.v - vor.v : 0;
+  if (dv > 2) kurz = 'Mehr Beben möglich';
   return {
     ...kopf, titel: `${de(l.v, 0)} mm`,
     haupt: dv > 2 ? `Der Boden hebt sich schneller als vor vier Wochen (${de(vor.v, 0)} mm).` : dv < -2 ? `Der Boden hebt sich langsamer als vor vier Wochen (${de(vor.v, 0)} mm).` : 'Der Boden hebt sich gleichmäßig weiter.',
     neben: gesamt ? `Seit Januar 2025 sind es rund ${de(gesamt.total, gesamt.total % 1 ? 1 : 0)} Zentimeter.` : '',
-    bild: [`Gemessen wird mit GPS an der Station RITE in Pozzuoli. Die Unsicherheit beträgt ±${de(l.err, 0)} mm.`, `Stand: Wochenbulletin vom ${datum(l.t)}${gesamt ? `, Gesamtwert vom ${datum(gesamt.t)}` : ''}`], ausblick,
+    bild: [`Gemessen wird mit GPS an der Station RITE in Pozzuoli. Die Unsicherheit beträgt ±${de(l.err, 0)} mm.`, `Stand: Wochenbulletin vom ${datum(l.t)}${gesamt ? `, Gesamtwert vom ${datum(gesamt.t)}` : ''}`], ausblick, kurz,
   };
 }
 
@@ -92,7 +98,7 @@ export function warnungen(v, { ereignisse, vona, hebung, faktor }, jetzt) {
   if (vona && STUFEN[vona.color]) { const [f, t] = STUFEN[vona.color]; out.push({ stufe: vona.color === 'RED' ? 2 : 1, titel: `Flugwarnstufe ${f}`, text: `${t} Gilt seit ${datum(vona.t)}`, quelle: 'Amtliche Meldung des INGV für die Luftfahrt', url: vona.url }); }
   if (hebung.length) {
     const l = hebung.at(-1), a = [...hebung].reverse().find(x => x.t <= l.t - 28 * TAG);
-    if (a && l.v - a.v >= 3) out.push({ stufe: 1, titel: 'Boden hebt sich schneller', text: `${de(l.v, 0)} mm pro Monat statt ${de(a.v, 0)} mm vor vier Wochen. Der neue Wert ist noch vorläufig.`, quelle: `Wochenbulletin des INGV vom ${datum(l.t)}`, url: l.url });
+    if (a && l.v - a.v >= 3) out.push({ stufe: 1, titel: 'Schnellere Hebung', text: `${de(l.v, 0)} mm pro Monat statt ${de(a.v, 0)} mm vor vier Wochen. Der neue Wert ist noch vorläufig.`, quelle: `Wochenbulletin des INGV vom ${datum(l.t)}`, url: l.url });
   }
   return out.sort((x, y) => y.stufe - x.stufe);
 }
