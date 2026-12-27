@@ -1,0 +1,223 @@
+import { diagramm, funke, uhr, tag, lang } from '/chart.js';
+import { karte, tageswert } from '/so2.js';
+
+const TAG = 864e5, app = document.getElementById('app'), leiste = document.getElementById('leiste');
+const V = {
+  flegrei: { name: 'Campi Flegrei', ort: 'bei Neapel', kat: ['beben', 'hebung'], h: 24, p: [.82, .3] },
+  vesuv: { name: 'Vesuv', ort: 'bei Neapel', kat: ['beben'], h: 168, p: [.78, .36] },
+  etna: { name: 'Ätna', ort: 'Sizilien', kat: ['beben', 'tremor', 'waerme', 'so2', 'kamera'], h: 720, p: [.86, .26] },
+  stromboli: { name: 'Stromboli', ort: 'Äolische Inseln', kat: ['tremor', 'waerme', 'kamera', 'beben'], h: 2160, p: [.76, .28] },
+};
+const K = { beben: 'Beben', hebung: 'Bodenhebung', tremor: 'Tremor', waerme: 'Wärme', so2: 'SO₂', kamera: 'Kamera' };
+const ZEIT = { beben: [[12, '12 Std.'], [24, '24 Std.'], [168, '7 Tage'], [720, '30 Tage'], [2160, '90 Tage']], tremor: [[12, '12 Std.'], [24, '24 Std.'], [168, '7 Tage']] };
+const STUFE = ['Üblich', 'Erhöht', 'Besonderes Ereignis'];
+
+/** Baut Elemente; Texte landen immer als Text im Dokument, nie als HTML. */
+const h = (n, a = {}, ...k) => { const e = document.createElement(n); for (const [x, v] of Object.entries(a || {})) if (x.startsWith('on')) e.addEventListener(x.slice(2), v); else if (v === true) e.setAttribute(x, ''); else if (v != null && v !== false) e.setAttribute(x, v); e.append(...k.flat(Infinity).filter(x => x != null && x !== '')); return e; };
+class Anmeldung extends Error {}
+async function api(p, post) {
+  const r = await fetch('/api/' + p, post ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(post) } : {});
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401 && p !== 'login') throw new Anmeldung();
+  if (!r.ok) throw new Error(d.fehler || 'Der Server antwortet nicht. Bitte später erneut versuchen.');
+  return d;
+}
+const zahl = (n, d = 1) => n.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
+const heute = () => new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Rome', day: 'numeric', month: 'long', year: 'numeric' }).format(Date.now());
+const kopf = () => h('header', { class: 'kopf' }, h('a', { href: '#/' }, h('img', { src: '/logo.svg', alt: 'Seismos, zur Startseite', width: 128, height: 34 })), h('time', { class: 'mono' }, heute()));
+const kameraUrl = (cam, t) => { const d = new Date(Math.floor(t / 18e4) * 18e4), i = d.toISOString(), n = (d.getUTCHours() * 60 + d.getUTCMinutes()) / 3; return `https://www.ct.ingv.it/dati/webcams/${cam}/${i.slice(0, 10).replaceAll('-', '')}/${i.slice(11, 13)}00/${cam}${String(n).padStart(4, '0')}.jpg`; };
+
+// Höhenlinien im Hintergrund, je Vulkan mit eigenem Zentrum
+function linien([px, py]) {
+  const c = document.getElementById('linien'), r = c.getBoundingClientRect(), q = Math.min(devicePixelRatio || 1, 3), x = c.getContext('2d');
+  c.width = r.width * q; c.height = r.height * q; x.scale(q, q);
+  const X = r.width * px, Y = r.height * py, R = 230;
+  const g = x.createRadialGradient(X, Y, 0, X, Y, 90); g.addColorStop(0, 'rgba(236,138,76,.75)'); g.addColorStop(.3, 'rgba(217,113,60,.32)'); g.addColorStop(1, 'rgba(217,113,60,0)'); x.fillStyle = g; x.fillRect(0, 0, r.width, r.height);
+  for (let i = 1; i < 34; i++) {
+    const b = i / 34 * R + 4; x.beginPath();
+    for (let a = 0; a <= 180; a++) { const w = a / 90 * Math.PI, z = i / 34, k = b * (1 + z * (.2 * Math.sin(2 * w + px * 9) + .13 * Math.sin(3 * w + 1.3 + i * .05) + .05 * Math.sin(7 * w + i * .16))); x.lineTo(X + Math.cos(w) * k * 1.12, Y + Math.sin(w) * k); }
+    x.strokeStyle = `rgba(233,165,110,${(.5 * (1 - i / 34) ** 1.15).toFixed(3)})`; x.lineWidth = .8; x.stroke();
+  }
+  x.fillStyle = '#fff1dc'; x.beginPath(); x.arc(X, Y, 4.5, 0, 7); x.fill();
+}
+
+let lauf = 0, aufraeumen = [];
+async function zeige() {
+  const nr = ++lauf; aufraeumen.forEach(f => f()); aufraeumen = [];
+  const w = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent), v = Object.hasOwn(V, w[0]) ? w[0] : null;
+  leiste.hidden = false;
+  leiste.querySelectorAll('a').forEach((a, i) => { if (i === (w[0] === 'archiv' ? 1 : w[0] === 'push' ? 2 : 0)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  linien(v ? V[v].p : [.84, .24]);
+  try {
+    const s = v ? await vulkan(v, V[v].kat.includes(w[1]) ? w[1] : V[v].kat[0]) : w[0] === 'archiv' ? await archiv(w[1]) : w[0] === 'push' ? await push() : await start();
+    if (nr !== lauf) return;
+    app.replaceChildren(...s); scrollTo(0, 0);
+    app.querySelector('.reiter [aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  } catch (e) {
+    if (nr !== lauf) return;
+    if (e instanceof Anmeldung) return anmelden();
+    app.replaceChildren(kopf(), h('p', { class: 'kern' }, 'Die Daten konnten nicht geladen werden.'), h('p', { class: 'fehler' }, e.message), h('button', { class: 'knopf', onclick: zeige }, 'Erneut laden'));
+  }
+}
+
+function anmelden() {
+  leiste.hidden = true;
+  const f = h('p', { class: 'fehler', role: 'alert' }), i = h('input', { type: 'password', autocomplete: 'current-password', id: 'code', required: true });
+  app.replaceChildren(h('form', { class: 'anmelden', onsubmit: async e => { e.preventDefault(); try { await api('login', { code: i.value }); zeige(); } catch (x) { f.textContent = x.message; } } },
+    h('img', { src: '/logo.svg', alt: 'Seismos' }), h('label', { for: 'code' }, 'Zugangscode'), i, h('button', { class: 'knopf' }, 'Öffnen'), f));
+}
+
+async function start() {
+  const d = await api('uebersicht');
+  return [kopf(), h('div', { class: 'karten' }, d.map(k => h('a', { class: 'karte', href: '#/' + k.id },
+    h('div', {}, h('h2', {}, k.name), h('div', { class: 'ort' }, k.ort)),
+    h('div', { class: 'wert' }, h('b', {}, k.haupt === 'tremor' ? 'Tremor: ' + k.titel : k.titel), h('em', {}, k.unter)),
+    funke({ ...k, flaeche: k.haupt === 'tremor', max: k.haupt === 'beben' ? 3 : 0 }),
+    h('div', { class: 'stufe s' + k.stufe }, h('i'), STUFE[k.stufe])))),
+  h('p', { class: 'hinweis' }, 'Die Einstufung ist eine eigene Auswertung offener Messdaten und keine amtliche Warnung. Maßgeblich sind INGV und Zivilschutz.')];
+}
+
+const kopfVulkan = (v, kat) => [kopf(), h('a', { class: 'zurueck', href: '#/' }, '‹ Alle Vulkane'),
+  h('nav', { class: 'reiter', 'aria-label': 'Kategorien ' + V[v].name }, V[v].kat.map(k => h('a', { href: `#/${v}/${k}`, 'aria-current': k === kat && 'page' }, K[k])))];
+const titel = (v, a, b) => [h('div', { class: 'kicker' }, `${V[v].name} · ${V[v].ort}`), h('h1', {}, a, h('em', {}, b))];
+const achse = (l, r) => h('div', { class: 'achse' }, h('b', {}, l), h('span', {}, r));
+const texte = a => h('section', { class: 'text' }, a.bild.length ? [h('h2', {}, 'Was du siehst'), a.bild.map(x => h('p', {}, x))] : [], h('h2', {}, 'Was zu erwarten ist'), h('p', {}, a.ausblick));
+const tabelle = (kopfz, z) => h('details', {}, h('summary', {}, 'Werte als Tabelle'), h('table', {}, h('tr', {}, kopfz.map(x => h('th', { scope: 'col' }, x))), z.map(r => h('tr', {}, r.map(x => h('td', {}, x))))));
+const link = (u, t) => h('a', { href: u, target: '_blank', rel: 'noopener' }, t);
+
+async function vulkan(v, kat) {
+  const box = h('div'), k = kopfVulkan(v, kat);
+  if (kat === 'kamera') box.append(...await kamera(v));
+  else if (kat === 'so2') box.append(...await so2(v));
+  else {
+    let std = kat === 'beben' ? V[v].h : 24, nr = 0;
+    const lade = async () => {
+      const n = ++nr; box.querySelector('.dia')?.classList.add('laedt');
+      const d = await api(`v/${v}/${kat}?h=${std}`); if (n !== nr) return;
+      const zeit = ZEIT[kat] && h('div', { class: 'zeit', role: 'group', 'aria-label': 'Zeitraum' }, ZEIT[kat].map(([x, t]) => h('button', { 'aria-pressed': String(x === std), onclick: () => { std = x; lade().catch(zeige); } }, t)));
+      box.replaceChildren(...ansicht(v, kat, d, zeit));
+    };
+    await lade();
+  }
+  return [...k, box];
+}
+
+function ansicht(v, kat, d, zeit) {
+  const a = d.analyse, P = d.punkte, bis = d.bis, von = d.von;
+  const satz = [h('p', { class: 'kern' }, a.haupt), a.neben && h('p', { class: 'neben' }, a.neben)];
+  const spanne = `${tag(von)}, ${uhr(von)} Uhr bis ${tag(bis)}, ${uhr(bis)} Uhr`;
+  const t = titel(v, a.titel, a.unter), O = 'Ortszeit in Italien';
+  if (kat === 'beben') {
+    const max = Math.max(...P.map(p => p.v)), g = v === 'flegrei' || v === 'vesuv';
+    return [...t, zeit, achse(g ? 'Magnitude (Md)' : 'Magnitude', O), diagramm({ von, bis, punkte: P, max: Math.max(3, Math.ceil(max)), schritt: 1, betont: p => p.v >= 3 || p.v === max, praefix: 'Magnitude ', tipp: p => p.tiefe == null ? '' : zahl(p.tiefe) + ' km tief', titel: `${a.titel} ${a.unter}` }), ...satz,
+      h('p', { class: 'quelle' }, `Eigene Auswertung · ${spanne}`, h('br'), g ? 'Vorläufige Daten · INGV, Osservatorio Vesuviano · GOSSIP' : 'Vorläufige Daten · INGV, Erdbebendienst (FDSN)'), texte(a),
+      tabelle(['Zeit', 'Tiefe', 'Magnitude'], [...P].reverse().slice(0, 150).map(p => [lang(p.t), p.tiefe == null ? '–' : zahl(p.tiefe) + ' km', zahl(p.v)]))];
+  }
+  if (kat === 'tremor') {
+    const m = P.length ? Math.max(...P.map(p => p.v)) : 0;
+    return [...t, zeit, achse('Bodenschwingung (µm/s)', O), diagramm({ von, bis, punkte: P, art: 'flaeche', luecke: d.h > 24 ? 2 * 36e5 : 40 * 6e4, basis: d.basis, betont: p => p.v === m, einheit: 'µm/s', stellen: 1, titel: 'Tremorverlauf' }), ...satz,
+      h('p', { class: 'quelle' }, `Eigene Berechnung · 0,5 bis 5 Hz · Station ${d.station || '–'}`, h('br'), 'Rohsignale: INGV, Netz IV (EIDA)'), texte(a),
+      tabelle(['Zeit', 'µm/s'], [...P].reverse().slice(0, 100).map(p => [lang(p.t), zahl(p.v, 2)]))];
+  }
+  if (kat === 'waerme') {
+    const m = P.length ? Math.max(...P.map(p => p.v)) : 0;
+    return [...t, achse('Strahlungsleistung (MW)', O), diagramm({ von, bis, punkte: P, betont: p => p.v === m, einheit: 'MW', tipp: p => `${p.n} Punkte`, titel: 'Wärmesignale' }), ...satz,
+      h('p', { class: 'quelle' }, 'Satelliten NOAA-20 und NOAA-21 · NASA FIRMS, vorläufig', h('br'), 'Aufzeichnung in Seismos seit 20. Dezember 2026'), texte(a), tabelle(['Überflug', 'Punkte', 'MW'], [...P].reverse().map(p => [lang(p.t), p.n, zahl(p.v)]))];
+  }
+  const l = P.at(-1);
+  return [...t, achse('Hebung (mm pro Monat)', 'Wochenbulletins'), diagramm({ von: von - 5 * TAG, bis: bis + 5 * TAG, punkte: P, max: 10, betont: p => p === l || p.v === Math.max(...P.map(q => q.v)) && p === P.find(q => q.v === p.v), stellen: 0, einheit: 'mm pro Monat', nurTag: true, tipp: p => `±${zahl(p.err, 0)} mm`, titel: 'Bodenhebung' }), ...satz,
+    h('p', { class: 'quelle' }, 'INGV, Osservatorio Vesuviano · ', l && link(l.url, 'aktuelles Wochenbulletin (PDF)')), texte(a), tabelle(['Bulletin', 'Unsicherheit', 'mm pro Monat'], [...P].reverse().map(p => [new Date(p.t).toLocaleDateString('de-DE'), '±' + zahl(p.err, 0), zahl(p.v, 0)]))];
+}
+
+async function so2(v) {
+  const tage = Array.from({ length: 14 }, (_, i) => new Date(Date.now() - (13 - i) * TAG).toISOString().slice(0, 10));
+  const r = await Promise.all(tage.map(t => tageswert(t).catch(() => null)));
+  const P = tage.map((t, i) => ({ t: Date.parse(t + 'T12:00:00Z'), v: r[i], tag: t })).filter(p => p.v != null);
+  if (!P.length) throw new Error('Die NASA-Karten sind gerade nicht erreichbar.');
+  const m = P.reduce((a, b) => (b.v > a.v ? b : a)), l = P.at(-1), wahl = P.filter(p => p.v > 0).at(-1) || l;
+  const bild = h('img', { alt: '' }), cap = h('p', { class: 'quelle' });
+  const setze = p => { bild.src = karte(p.tag); bild.alt = `Schwefeldioxid über Sizilien am ${tag(p.t)}`; cap.textContent = `Karte vom ${tag(p.t)}: Je heller das Blau, desto mehr Schwefeldioxid.`; };
+  setze(wahl);
+  const knoepfe = h('div', { class: 'zeit', role: 'group', 'aria-label': 'Kartentag' }, P.slice(-7).map(p => h('button', { 'aria-pressed': String(p === wahl), onclick: e => { knoepfe.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', 'false')); e.currentTarget.setAttribute('aria-pressed', 'true'); setze(p); } }, tag(p.t))));
+  const mittel = P.reduce((a, b) => a + b.v, 0) / P.length;
+  return [...titel(v, `${zahl(l.v)} DU`, l.tag === tage.at(-1) ? 'Schwefeldioxid heute' : 'Schwefeldioxid zuletzt'), achse('SO₂ (Dobson-Einheiten)', 'Tageswerte'),
+    diagramm({ von: P[0].t - .48 * TAG, bis: l.t + .4 * TAG, punkte: P, betont: p => p === m, einheit: 'DU', nurTag: true, max: 4, titel: 'Schwefeldioxid am Ätna' }),
+    h('p', { class: 'kern' }, `Am ${tag(m.t)} war die Gaswolke mit ${zahl(m.v)} DU am stärksten.`), h('p', { class: 'neben' }, l.v > mittel * 1.5 ? 'Zuletzt liegt der Wert über dem Zwei-Wochen-Mittel.' : 'Zuletzt liegt der Wert im Rahmen der zwei Wochen.'),
+    knoepfe, h('div', { class: 'karteso2' }, bild), cap,
+    texte({ bild: ['Gezeigt ist der kräftigste Bereich im Umkreis von rund 50 Kilometern um den Gipfel.'], ausblick: 'Der Ätna gibt ständig Schwefeldioxid ab. Mehrere hohe Tage in Folge sprechen für stärkeres Entgasen. Wolken und Rauschen verfälschen einzelne Tage, ein einzelner Wert sagt daher wenig.' }),
+    h('p', { class: 'quelle' }, 'Sentinel-5P/TROPOMI über NASA GIBS · Werte aus den Kartenfarben geschätzt'), tabelle(['Tag', 'DU'], [...P].reverse().map(p => [tag(p.t), zahl(p.v)]))];
+}
+
+const CAM = { Sct: 'Wärmekamera', Emot: 'Wärmekamera', Emov: 'Sichtkamera' };
+function lupe(src, text) {
+  const d = document.getElementById('lupe');
+  d.replaceChildren(h('button', { class: 'zu', onclick: () => d.close() }, 'Schließen'), h('img', { src, alt: text }), h('p', {}, text)); d.showModal();
+}
+async function kamera(v) {
+  const d = await api(`v/${v}/kamera`);
+  const still = h('img', { class: 'standbild', alt: `Aktuelles Wärmebild ${V[v].name}` }); let n = 2;
+  still.addEventListener('error', () => { if (n < 8) still.src = kameraUrl(d.cam, Date.now() - ++n * 18e4); });
+  const neu = () => { n = 2; still.src = kameraUrl(d.cam, Date.now() - n * 18e4); }; neu();
+  const iv = setInterval(neu, 18e4); aufraeumen.push(() => clearInterval(iv));
+  const heiss = d.galerie.some(g => g.score >= 1);
+  const F = { GREEN: 'Grün', YELLOW: 'Gelb', ORANGE: 'Orange', RED: 'Rot' };
+  return [...titel(v, 'Live', v === 'stromboli' ? 'und die letzten Ausbrüche' : 'vom Gipfel'),
+    h('div', { class: 'live' }, h('iframe', { src: `https://garr.tv/videos/embed/${d.live}?autoplay=1&muted=1&title=0&warningTitle=0&peertubeLink=0`, title: `Livekanal ${V[v].name}`, allow: 'autoplay; fullscreen', allowfullscreen: true, sandbox: 'allow-same-origin allow-scripts allow-popups' })),
+    h('p', { class: 'quelle' }, v === 'stromboli' ? 'INGV-Livekanal der Äolischen Inseln. Er zeigt im Wechsel auch Vulcano.' : 'INGV-Livekanal mit allen Ätna-Kameras.'),
+    h('h2', {}, heiss ? 'Auffälligste Aufnahmen' : 'Klarste Aufnahmen'),
+    d.galerie.length ? h('div', { class: 'galerie' }, d.galerie.map(g => { const s = `/api/bild/${v}/${g.cam}/${g.t}`, t = `${lang(g.t)} Uhr · ${CAM[g.cam] || g.cam}`; return h('button', { onclick: () => lupe(s, t), 'aria-label': 'Vergrößern: ' + t }, h('img', { src: s, alt: '', loading: 'lazy' }), h('span', {}, `${tag(g.t)} ${uhr(g.t)}`)); })) : h('p', {}, 'Noch keine Aufnahmen.'),
+    h('p', { class: 'quelle' }, heiss ? 'Automatisch ausgewählt nach der Menge an Glut im Wärmebild, letzte zwei Tage.' : 'Derzeit ist auf der Wärmekamera keine Glut zu sehen. Gezeigt werden die klarsten Sichtbilder.'),
+    h('h2', {}, 'Aktuelles Wärmebild'), h('button', { onclick: () => lupe(still.src, 'Aktuelles Wärmebild'), 'aria-label': 'Wärmebild vergrößern', style: 'display:block;width:100%' }, still),
+    d.vona && h('p', { class: 'kern' }, `Flugwarnstufe ${F[d.vona.color] || d.vona.color} seit ${tag(d.vona.t)}`), d.vona && h('p', { class: 'quelle' }, link(d.vona.url, 'INGV-Meldung für die Luftfahrt (PDF, Englisch)')),
+    h('p', { class: 'quelle' }, 'Bilder: INGV, Osservatorio Etneo (CC BY 4.0) · Livebild über garr.tv')];
+}
+
+async function archiv(id) {
+  if (id && !Object.hasOwn(V, id)) return ereignis(id);
+  const d = await api('archiv' + (id ? '?vulkan=' + id : ''));
+  return [kopf(), h('h1', { style: 'margin:20px 0 18px' }, 'Archiv'), h('nav', { class: 'reiter', 'aria-label': 'Vulkan wählen' }, h('a', { href: '#/archiv', 'aria-current': !id && 'page' }, 'Alle'), Object.entries(V).map(([k, x]) => h('a', { href: '#/archiv/' + k, 'aria-current': k === id && 'page' }, x.name))),
+    d.length ? h('ul', { class: 'liste' }, d.map(e => h('li', {}, h('a', { href: '#/archiv/' + encodeURIComponent(e.id) }, h('b', {}, e.title), h('span', {}, lang(e.t)), h('span', {}, V[e.vulkan].name + (e.bilder ? ` · ${e.bilder} Bilder` : '')))))) : h('p', {}, 'Hier erscheinen besondere Ereignisse, sobald sie auftreten.')];
+}
+async function ereignis(id) {
+  const e = await api('archiv/' + encodeURIComponent(id)); if (e.fehler) throw new Error('Dieses Ereignis gibt es nicht mehr.');
+  const kat = e.kind === 'tremor' || e.kind === 'vona' ? 'tremor' : 'beben', d = await api(`v/${e.vulkan}/${kat}?h=12&bis=${e.t + 6 * 36e5}`), a = d.analyse, max = Math.max(...d.punkte.map(p => p.v));
+  const out = [kopf(), h('a', { class: 'zurueck', href: '#/archiv' }, '‹ Archiv'), h('div', { class: 'kicker' }, `${V[e.vulkan].name} · ${V[e.vulkan].ort}`), h('h1', { style: 'font-size:clamp(34px,10vw,54px)' }, e.title, h('em', {}, lang(e.t) + ' Uhr')), h('p', { class: 'neben' }, e.text)];
+  if (e.bilder.length) {
+    const im = h('img', { alt: 'Zeitraffer der Wärmekamera' }), sl = h('input', { type: 'range', min: 0, max: e.bilder.length - 1, value: 0, 'aria-label': 'Bild im Zeitraffer' }), cap = h('p', { class: 'quelle' }); let i = 0, spielt = true;
+    const vor = e.bilder.map(t => Object.assign(new Image(), { src: `/api/bild/ereignis/${encodeURIComponent(id)}/${t}` }));
+    const s = () => { im.src = vor[i].src; sl.value = i; cap.textContent = `Zeitraffer, Bild von ${uhr(e.bilder[i])} Uhr`; }; s(); sl.addEventListener('input', () => { spielt = false; i = +sl.value; s(); });
+    const iv = setInterval(() => { if (spielt) { i = (i + 1) % vor.length; s(); } }, 220); aufraeumen.push(() => clearInterval(iv)); out.push(h('div', { class: 'film' }, im), sl, cap);
+  }
+  out.push(achse(kat === 'beben' ? 'Magnitude' : 'Bodenschwingung (µm/s)', 'Sechs Stunden davor und danach'), diagramm({ von: d.von, bis: d.bis, punkte: d.punkte, art: kat === 'tremor' ? 'flaeche' : 'stiele', basis: d.basis, max: kat === 'beben' ? Math.max(3, Math.ceil(max)) : 0, schritt: kat === 'beben' ? 1 : 0, betont: p => p.v === max || kat === 'beben' && p.v >= 3, titel: e.title }), texte(a));
+  return out;
+}
+
+async function push() {
+  const s = await api('stand'), installiert = matchMedia('(display-mode: standalone)').matches || navigator.standalone, kann = 'serviceWorker' in navigator && 'PushManager' in window;
+  const st = h('p', { role: 'status', class: 'neben' }), reg = kann && await navigator.serviceWorker.ready, abo = reg && await reg.pushManager.getSubscription();
+  const wahl = JSON.parse(localStorage.getItem('vulkane') || 'null') || Object.keys(V);
+  const felder = h('div', { class: 'wahl' }, Object.entries(V).map(([k, x]) => h('label', {}, x.name, h('input', { type: 'checkbox', name: k, checked: wahl.includes(k) }))));
+  const an = async () => {
+    try {
+      if (await Notification.requestPermission() !== 'granted') { st.textContent = 'Mitteilungen sind in den iPhone-Einstellungen für Seismos gesperrt.'; return; }
+      const v = [...felder.querySelectorAll('input:checked')].map(i => i.name); localStorage.setItem('vulkane', JSON.stringify(v));
+      const key = Uint8Array.from(atob(s.vapid.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
+      const r = await api('push/an', { abo: (await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })).toJSON(), vulkane: v });
+      st.textContent = r.ok ? 'Gespeichert. Push ist aktiv.' : r.fehler;
+    } catch (e) { st.textContent = 'Das hat nicht geklappt: ' + e.message; }
+  };
+  const test = async () => { const a = await reg.pushManager.getSubscription(); const r = a ? await api('push/test', { endpoint: a.endpoint }) : { fehler: 'Push ist noch nicht aktiv.' }; st.textContent = r.ok ? 'Testnachricht ist unterwegs.' : r.fehler; };
+  const aus = async () => { const a = await reg.pushManager.getSubscription(); if (a) { await api('push/aus', { endpoint: a.endpoint }); await a.unsubscribe(); } st.textContent = 'Push ist aus.'; };
+  return [kopf(), h('h1', { style: 'margin:20px 0 10px' }, 'Push'), h('p', {}, 'Du bekommst eine Nachricht bei Beben ab Magnitude 3 (Vesuv ab 2,5), bei Bebenschwärmen, stark erhöhtem Tremor und neuen Flugwarnungen des INGV.'),
+    !kann || !installiert && /iPhone|iPad/.test(navigator.userAgent) ? h('p', { class: 'kern' }, 'Öffne in Safari das Teilen-Menü und wähle „Zum Home-Bildschirm“. Starte Seismos danach von dort, dann kannst du Push einschalten.')
+      : !s.vapid ? h('p', { class: 'kern' }, 'Push ist auf dem Server noch nicht eingerichtet.') : [felder, h('button', { class: 'knopf', onclick: an }, abo ? 'Auswahl speichern' : 'Push einschalten'), h('button', { class: 'knopf zwei', onclick: test }, 'Testnachricht senden'), abo && h('button', { class: 'knopf zwei', onclick: aus }, 'Push ausschalten')], st,
+    h('h2', {}, 'Datenstand'), s.jobs.length ? h('table', {}, s.jobs.sort((a, b) => a.name.localeCompare(b.name)).map(j => h('tr', {}, h('td', {}, NAME(j.name)), h('td', {}, (j.ok ? '' : 'Störung · ') + lang(j.t))))) : h('p', {}, 'Noch kein automatischer Abruf gelaufen.')].flat();
+}
+const NAME = n => { const [a, b] = n.split('-'); return ({ beben: 'Beben', tremor: 'Tremor', kamera: 'Kamera', vona: 'Flugwarnungen', waerme: 'Wärme', hebung: 'Bodenhebung', aufnahmen: 'Archivbilder' }[a] || a) + (V[b] ? ' ' + V[b].name : b ? ' ' + b : ''); };
+
+document.getElementById('lupe').addEventListener('click', e => { if (e.target.tagName === 'DIALOG') e.target.close(); });
+addEventListener('hashchange', zeige);
+let zuletzt = Date.now();
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - zuletzt > 5 * 6e4 && !leiste.hidden) zeige(); zuletzt = Date.now(); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+zeige();

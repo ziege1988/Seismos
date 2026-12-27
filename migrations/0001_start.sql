@@ -1,0 +1,13 @@
+-- Jede Tabelle führt den Vulkan im Schlüssel. Daten verschiedener Vulkane mischen sich so nie.
+CREATE TABLE quakes (vulkan TEXT NOT NULL, id INTEGER NOT NULL, t INTEGER NOT NULL, lat REAL, lon REAL, depth REAL, mag REAL, level TEXT NOT NULL, PRIMARY KEY (vulkan, id)) WITHOUT ROWID;
+CREATE INDEX quakes_t ON quakes (vulkan, t);
+CREATE TABLE tremor (vulkan TEXT NOT NULL, station TEXT NOT NULL, t INTEGER NOT NULL, rms REAL NOT NULL, PRIMARY KEY (vulkan, station, t)) WITHOUT ROWID;
+CREATE TABLE heat (vulkan TEXT NOT NULL, t INTEGER NOT NULL, sat TEXT NOT NULL, frp REAL NOT NULL, points INTEGER NOT NULL, PRIMARY KEY (vulkan, t, sat)) WITHOUT ROWID;
+CREATE TABLE uplift (vulkan TEXT NOT NULL, t INTEGER NOT NULL, rate REAL NOT NULL, err REAL NOT NULL, total REAL, url TEXT NOT NULL, PRIMARY KEY (vulkan, t)) WITHOUT ROWID;
+CREATE TABLE vona (vulkan TEXT NOT NULL, t INTEGER NOT NULL, color TEXT NOT NULL, url TEXT NOT NULL, PRIMARY KEY (vulkan, t)) WITHOUT ROWID;
+CREATE TABLE frames (vulkan TEXT NOT NULL, cam TEXT NOT NULL, t INTEGER NOT NULL, score REAL NOT NULL, jpg BLOB NOT NULL, PRIMARY KEY (vulkan, cam, t));
+CREATE TABLE events (id TEXT PRIMARY KEY, vulkan TEXT NOT NULL, kind TEXT NOT NULL, t INTEGER NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL, captured INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX events_t ON events (t);
+CREATE TABLE event_frames (event_id TEXT NOT NULL, cam TEXT NOT NULL, t INTEGER NOT NULL, jpg BLOB NOT NULL, PRIMARY KEY (event_id, t));
+CREATE TABLE subs (endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL, vulkane TEXT NOT NULL, created INTEGER NOT NULL);
+CREATE TABLE state (k TEXT PRIMARY KEY, v TEXT NOT NULL);
