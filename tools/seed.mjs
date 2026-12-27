@@ -4,9 +4,8 @@ import { VULKANE, TAG, MIN, STD, SCHWARM } from '../src/config.js';
 import * as Q from '../src/quellen.js';
 import { decodeMseed, tremorRms } from '../src/mseed.js';
 import { pdfPageText, parseUplift } from '../src/pdf.js';
-import { heatScore, detailScore } from '../src/jpeg.js';
 import { bebenEreignis } from '../src/analyse.js';
-import { schwaerme, waehleBilder } from '../src/regeln.js';
+import { schwaerme, auffaellig, waehleBilder } from '../src/regeln.js';
 
 const jetzt = Date.now(), log = (...a) => console.error(...a);
 const s = x => (x == null ? 'NULL' : typeof x === 'number' ? x : x instanceof Uint8Array ? `X'${Buffer.from(x).toString('hex')}'` : `'${String(x).replaceAll("'", "''")}'`);
@@ -45,13 +44,12 @@ async function rest() {
   ein('vona', vo.map(x => [x.vulkan, x.t, x.color, x.url])); log(vo.length, 'VONA');
 }
 async function kamera(v) {
-  const c = VULKANE[v], z = Math.floor(jetzt / (3 * MIN)) * 3 * MIN - 6 * MIN, b = [];
-  for (const [cam, bewerte, schritt] of [[c.kamera, heatScore, 1], [c.sicht, detailScore, 5]]) {
-    if (!cam) continue;
-    b.push(...await pool(Array.from({ length: 480 / schritt }, (_, i) => z - i * schritt * 3 * MIN), 6, async t => { const jpg = new Uint8Array(await (await Q.hole(Q.kameraUrl(cam, t))).arrayBuffer()); return { cam, t, jpg, score: bewerte(jpg) }; }));
-  }
-  const g = waehleBilder(b); ein('frames', g.map(x => [v, x.cam, x.t, x.score, x.jpg]), 1);
-  log(v, b.length, 'Bilder bewertet, Galerie:', g.map(x => `${x.cam} ${new Date(x.t).toISOString().slice(11, 16)}=${x.score}`).join(' '));
+  const c = VULKANE[v], z = Math.floor(jetzt / (3 * MIN)) * 3 * MIN - 6 * MIN, cam = c.sicht || c.kamera, schritt = c.sicht ? 5 : 1, g = new Map();
+  await pool(Array.from({ length: 960 / schritt }, (_, i) => z - i * schritt * 3 * MIN), 8, async t => { g.set(t, +(await Q.hole(Q.kameraUrl(cam, t), { method: 'HEAD' })).headers.get('content-length')); });
+  const w = waehleBilder(auffaellig(g, !!c.sicht), 4, c.galerieAbstand);
+  console.log(`DELETE FROM frames WHERE vulkan='${v}';`);
+  ein('frames', await pool(w, 4, async x => [v, cam, x.t, x.score, new Uint8Array(await (await Q.hole(Q.kameraUrl(cam, x.t))).arrayBuffer())]), 1);
+  log(v, g.size, 'Aufnahmen verglichen, Galerie:', w.map(x => `${new Date(x.t).toISOString().slice(5, 16)}=${x.score}`).join(' '));
 }
 const TEILE = { beben: () => Promise.all(Object.keys(VULKANE).map(beben)), 'tremor-etna': () => tremor('etna'), 'tremor-stromboli': () => tremor('stromboli'), hebung, rest, 'kamera-etna': () => kamera('etna'), 'kamera-stromboli': () => kamera('stromboli') };
 if (!TEILE[process.argv[2]]) { log('Teil angeben:', Object.keys(TEILE).join(', ')); process.exit(2); }

@@ -3,10 +3,9 @@
 import { VULKANE, MIN, STD, TAG, TREMOR } from './config.js';
 import * as Q from './quellen.js';
 import { decodeMseed, tremorRms } from './mseed.js';
-import { heatScore, detailScore } from './jpeg.js';
 import { pdfPageText, parseUplift } from './pdf.js';
 import { bebenEreignis, uhr } from './analyse.js';
-import { schwaerme, waehleBilder } from './regeln.js';
+import { schwaerme, auffaellig, waehleBilder } from './regeln.js';
 import { tremorBasis } from './index.js';
 import { melde } from './push.js';
 
@@ -124,24 +123,27 @@ async function hebung(env) {
 
 const ladeBild = async (cam, t) => { try { return new Uint8Array(await (await Q.hole(Q.kameraUrl(cam, t))).arrayBuffer()); } catch { return null; } };
 
-/** Bewertet neue Kamerabilder und hält die fünf auffälligsten der letzten zwei Tage vor. */
+const bildGroesse = async (cam, t) => { try { return +(await Q.hole(Q.kameraUrl(cam, t), { method: 'HEAD' })).headers.get('content-length') || 0; } catch { return 0; } };
+
+/** Hält die vier auffälligsten Aufnahmen der letzten zwei Tage vor. Verglichen werden nur Dateigrößen. */
 async function kamera(env, v) {
-  const c = VULKANE[v], jetzt = Math.floor(Date.now() / (3 * MIN)) * 3 * MIN - 6 * MIN, neu = [];
-  const cams = c.sicht ? [[c.kamera, heatScore, 5], [c.sicht, detailScore, 1]] : [[c.kamera, heatScore, 5]];
-  for (const [cam, f, n] of cams) for (let i = 0; i < n; i++) {
-    const t = jetzt - i * 3 * MIN * (c.sicht ? 2 : 1), jpg = await ladeBild(cam, t);
-    if (jpg) { const score = f(jpg); if (score > 0) neu.push({ cam, t, score, jpg }); }
-  }
+  const c = VULKANE[v], cam = c.sicht || c.kamera, z = Math.floor(Date.now() / (3 * MIN)) * 3 * MIN - 6 * MIN;
+  const zeiten = Array.from({ length: c.sicht ? 3 : 10 }, (_, i) => z - i * (c.sicht ? 9 : 3) * MIN), g = new Map();
+  for (let i = 0; i < zeiten.length; i += 5) await Promise.all(zeiten.slice(i, i + 5).map(async t => { const b = await bildGroesse(cam, t); if (b) g.set(t, b); }));
+  if (!g.size) return 'keine Aufnahmen verfügbar';
   const alt = await alle(env.DB, 'SELECT cam, t, score FROM frames WHERE vulkan=?', v);
-  const frisch = alt.filter(x => x.t > Date.now() - 2 * TAG);
-  const wahl = waehleBilder([...frisch, ...neu.filter(n => !alt.some(a => a.cam === n.cam && a.t === n.t))]);
+  const neu = auffaellig(g, !!c.sicht).filter(n => !alt.some(a => a.t === n.t));
+  const wahl = waehleBilder([...alt.filter(x => x.t > Date.now() - 2 * TAG), ...neu], 4, c.galerieAbstand);
   // Alte Bilder erst verdrängen, wenn genug neue da sind.
-  const behalte = wahl.length < 5 ? [...wahl, ...alt.filter(a => !wahl.includes(a)).sort((a, b) => b.t - a.t).slice(0, 5 - wahl.length)] : wahl;
-  const st = [];
-  for (const a of alt) if (!behalte.includes(a)) st.push(env.DB.prepare('DELETE FROM frames WHERE vulkan=? AND cam=? AND t=?').bind(v, a.cam, a.t));
-  for (const x of behalte) if (x.jpg) st.push(env.DB.prepare('INSERT OR REPLACE INTO frames VALUES (?,?,?,?,?)').bind(v, x.cam, x.t, x.score, x.jpg.buffer));
+  const behalte = [...wahl, ...alt.filter(a => !wahl.includes(a)).sort((a, b) => b.t - a.t).slice(0, 4 - wahl.length)], st = [];
+  for (const x of behalte) if (!alt.includes(x)) {
+    const jpg = await ladeBild(cam, x.t);
+    if (jpg) st.push(env.DB.prepare('INSERT OR REPLACE INTO frames VALUES (?,?,?,?,?)').bind(v, cam, x.t, x.score, jpg.buffer));
+  }
+  const n = st.length;
+  if (n === behalte.filter(x => !alt.includes(x)).length) for (const a of alt) if (!behalte.includes(a)) st.push(env.DB.prepare('DELETE FROM frames WHERE vulkan=? AND cam=? AND t=?').bind(v, a.cam, a.t));
   if (st.length) await env.DB.batch(st);
-  return `${neu.length} Bilder mit Signal`;
+  return `${n} neue Aufnahmen`;
 }
 
 /** Sichert zu einem Ereignis die Kamerabilder von 30 Minuten davor bis 30 Minuten danach. */

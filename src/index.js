@@ -79,7 +79,7 @@ async function hebung(env, v) {
 
 async function kamera(env, v) {
   const c = VULKANE[v];
-  const g = await alle(env.DB, 'SELECT cam, t, score FROM frames WHERE vulkan=? ORDER BY t DESC LIMIT 5', v);
+  const g = await alle(env.DB, 'SELECT cam, t, score FROM frames WHERE vulkan=? ORDER BY score DESC LIMIT 4', v);
   return { live: c.live, cam: c.kamera, galerie: g, vona: await eins(env.DB, 'SELECT t, color, url FROM vona WHERE vulkan=? ORDER BY t DESC LIMIT 1', v) };
 }
 

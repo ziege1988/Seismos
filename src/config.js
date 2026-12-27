@@ -13,13 +13,13 @@ export const VULKANE = {
   etna: {
     name: 'Ätna', ort: 'Sizilien', lat: 37.751, lon: 14.994, km: 30,
     diagramme: ['beben', 'tremor', 'waerme', 'so2'], beben: 'fdsn', pushMag: 3, stunden: 720,
-    stationen: { ECNE: 621200000, EMFS: 621200000 }, kamera: 'Emot', sicht: 'Emov', live: 'c6c70a03-e711-4eed-9835-1d02f5a5ec58',
+    stationen: { ECNE: 621200000, EMFS: 621200000 }, kamera: 'Emot', sicht: 'Emov', galerieAbstand: 120 * MIN, live: 'c6c70a03-e711-4eed-9835-1d02f5a5ec58',
     box: [37.6, 37.9, 14.8, 15.2],
   },
   stromboli: {
     name: 'Stromboli', ort: 'Äolische Inseln', lat: 38.789, lon: 15.213, km: 20,
     diagramme: ['tremor', 'waerme', 'beben'], beben: 'fdsn', pushMag: 3, stunden: 2160,
-    stationen: { STRE: 1199520000, STRC: 1199520000 }, kamera: 'Sct', live: '8790a7a8-211c-4794-bcb2-41e24cd2e322',
+    stationen: { STRE: 1199520000, STRC: 1199520000 }, kamera: 'Sct', galerieAbstand: 30 * MIN, live: '8790a7a8-211c-4794-bcb2-41e24cd2e322',
     box: [38.75, 38.83, 15.15, 15.27],
   },
 };

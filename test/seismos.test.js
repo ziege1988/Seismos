@@ -2,10 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { decodeMseed, tremorRms } from '../src/mseed.js';
-import { heatScore } from '../src/jpeg.js';
 import { parseUplift } from '../src/pdf.js';
 import * as Q from '../src/quellen.js';
-import { schwaerme, waehleBilder } from '../src/regeln.js';
+import { schwaerme, auffaellig, waehleBilder } from '../src/regeln.js';
 import { bebenAnalyse, warnungen } from '../src/analyse.js';
 import { aufgabe } from '../src/cron.js';
 import { verschluessle, vapid, b64, unb64 } from '../src/push.js';
@@ -24,9 +23,10 @@ test('Tremor: Sinus mit bekannter Amplitude', () => {
   const samples = Float64Array.from({ length: 30000 }, (_, i) => 1000 * Math.sin(2 * Math.PI * 2 * i / 100));
   assert.ok(Math.abs(tremorRms({ rate: 100, samples }, 1e9) - 1000 / Math.SQRT2 / 1e3) < 0.03);
 });
-test('Wärmebild: Ausbruch wird erkannt', () => {
-  assert.ok(heatScore(new Uint8Array(lade('ausbruch.jpg'))) > 5);
-  assert.equal(heatScore(new Uint8Array(lade('ruhig.jpg'))), 0);
+test('Fotoauswahl: Ausbruch fällt auf, Wolken nicht', () => {
+  const M = 18e4, g = new Map([13300, 13400, 17312, 13500, 13450, 14800, 15600, 15900, 15700, 15200].map((b, i) => [i * M, b]));
+  const a = auffaellig(g); assert.equal(waehleBilder(a)[0].t, 2 * M); assert.ok(a.every(x => x.t === 2 * M || x.score < 1500));
+  assert.equal(auffaellig(g, true).length, 10);
 });
 test('GOSSIP: beide Zeitformate, Ausschnitt, leere Magnitude', () => {
   const c = 'halbe,zeile\n56075,2026-12-22 21:31:56.009,40.8,14.1,0.15,3.2,0.3,flegrei,earthquake,Rivisto\n1,2024/12/27 17:39:31,,,,,,flegrei,earthquake,Bollettino\n';

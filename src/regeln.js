@@ -14,11 +14,27 @@ export function schwaerme(v, q, letzter = 0) {
   return out;
 }
 
-/** Die fünf auffälligsten Bilder mit mindestens 30 Minuten Abstand, bei reinen Sichtbildern zwei Stunden. */
-export function waehleBilder(b, n = 5, abstand = 30 * MIN) {
+/**
+ * Auffälligkeit je Aufnahmezeit, nur aus den Dateigrößen (Map Zeit → Bytes).
+ * Wärmekamera: Ein Ausbruch dauert Sekunden und macht genau ein Bild größer als
+ * seine Nachbarn, Wolken verändern alle ähnlich. Sichtkamera: Klare Sicht enthält
+ * mehr Details als Nebel oder Nacht und ergibt größere Dateien.
+ */
+export function auffaellig(groessen, sicht) {
+  const out = [];
+  for (const [t, b] of groessen) {
+    if (sicht) { out.push({ t, score: b }); continue; }
+    const n = [-2, -1, 1, 2].map(i => groessen.get(t + i * 3 * MIN)).filter(Boolean).sort((a, b) => a - b);
+    if (n.length >= 3) { const d = b - n[n.length >> 1]; if (d > 500) out.push({ t, score: d }); }
+  }
+  return out;
+}
+
+/** Die vier auffälligsten Bilder mit zeitlichem Abstand. */
+export function waehleBilder(b, n = 4, abstand = 30 * MIN) {
   const out = [];
   for (const x of [...b].sort((a, b) => b.score - a.score || b.t - a.t)) {
-    if (out.every(o => Math.abs(o.t - x.t) >= (x.score < 1 ? 4 : 1) * abstand)) out.push(x);
+    if (out.every(o => Math.abs(o.t - x.t) >= abstand)) out.push(x);
     if (out.length === n) break;
   }
   return out;

@@ -173,14 +173,13 @@ async function kamera(v) {
   still.addEventListener('error', () => { if (n < 8) still.src = kameraUrl(d.cam, Date.now() - ++n * 18e4); });
   const neu = () => { n = 2; still.src = kameraUrl(d.cam, Date.now() - n * 18e4); }; neu();
   const iv = setInterval(neu, 18e4); aufraeumen.push(() => clearInterval(iv));
-  const heiss = d.galerie.some(g => g.score >= 1);
   const F = { GREEN: 'Grün', YELLOW: 'Gelb', ORANGE: 'Orange', RED: 'Rot' };
   return [h('h2', {}, 'Live'),
     h('div', { class: 'live' }, h('iframe', { src: `https://garr.tv/videos/embed/${d.live}?autoplay=1&muted=1&title=0&warningTitle=0&peertubeLink=0`, title: `Livekanal ${V[v].name}`, allow: 'autoplay; fullscreen', allowfullscreen: true, sandbox: 'allow-same-origin allow-scripts allow-popups' })),
     h('p', { class: 'quelle' }, v === 'stromboli' ? 'INGV-Livekanal der Äolischen Inseln. Er zeigt im Wechsel auch Vulcano.' : 'INGV-Livekanal mit allen Ätna-Kameras.'),
-    h('h2', {}, heiss ? 'Auffälligste Aufnahmen' : 'Klarste Aufnahmen'),
+    h('h2', {}, 'Interessanteste Aufnahmen'),
     d.galerie.length ? h('div', { class: 'galerie' }, d.galerie.map(g => { const s = `/api/bild/${v}/${g.cam}/${g.t}`, t = `${lang(g.t)} Uhr · ${CAM[g.cam] || g.cam}`; return h('button', { onclick: () => lupe(s, t), 'aria-label': 'Vergrößern: ' + t }, h('img', { src: s, alt: '', loading: 'lazy' }), h('span', {}, `${tag(g.t)} ${uhr(g.t)}`)); })) : h('p', {}, 'Noch keine Aufnahmen.'),
-    h('p', { class: 'quelle' }, heiss ? 'Automatisch ausgewählt nach der Menge an Glut im Wärmebild, letzte zwei Tage.' : 'Derzeit ist auf der Wärmekamera keine Glut zu sehen. Gezeigt werden die klarsten Sichtbilder.'),
+    h('p', { class: 'quelle' }, v === 'stromboli' ? 'Letzte zwei Tage, automatisch gewählt. Am Stromboli sind das meist Ausbrüche.' : 'Letzte zwei Tage, automatisch nach klarer Sicht gewählt.'),
     h('h2', {}, 'Aktuelles Wärmebild'), h('button', { onclick: () => lupe(still.src, 'Aktuelles Wärmebild'), 'aria-label': 'Wärmebild vergrößern', style: 'display:block;width:100%' }, still),
     d.vona && h('p', { class: 'kern' }, `Flugwarnstufe ${F[d.vona.color] || d.vona.color} seit ${tag(d.vona.t)}`), d.vona && h('p', { class: 'quelle' }, link(d.vona.url, 'INGV-Meldung für die Luftfahrt (PDF, Englisch)')),
     h('p', { class: 'quelle' }, 'Bilder: INGV, Osservatorio Etneo (CC BY 4.0) · Livebild über garr.tv')];

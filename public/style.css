@@ -63,9 +63,8 @@ td:last-child, th:last-child { text-align: right; }
 .live { position: relative; aspect-ratio: 16/9; border-radius: 14px; overflow: hidden; background: #05081a; margin-top: 16px; }
 .live iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .standbild { width: 100%; border-radius: 14px; display: block; background: #05081a; aspect-ratio: 5/4; object-fit: contain; }
-.galerie { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
-.galerie button { grid-column: span 2; position: relative; border-radius: 12px; overflow: hidden; aspect-ratio: 5/4; background: #05081a; }
-.galerie button:nth-child(-n+2) { grid-column: span 3; }
+.galerie { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.galerie button { position: relative; border-radius: 12px; overflow: hidden; aspect-ratio: 5/4; background: #05081a; }
 .galerie img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 35%; display: block; }
 .galerie span { position: absolute; left: 6px; bottom: 6px; padding: 2px 7px; border-radius: 8px; background: rgba(5,8,26,.78); font-size: 12px; }
 dialog { border: 0; padding: 0; max-width: none; max-height: none; width: 100vw; height: 100dvh; background: rgba(4,6,18,.96); color: var(--creme); }
