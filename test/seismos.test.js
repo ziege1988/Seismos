@@ -6,7 +6,7 @@ import { heatScore } from '../src/jpeg.js';
 import { parseUplift } from '../src/pdf.js';
 import * as Q from '../src/quellen.js';
 import { schwaerme, waehleBilder } from '../src/regeln.js';
-import { bebenAnalyse } from '../src/analyse.js';
+import { bebenAnalyse, warnungen } from '../src/analyse.js';
 import { aufgabe } from '../src/cron.js';
 import { verschluessle, vapid, b64, unb64 } from '../src/push.js';
 
@@ -70,4 +70,10 @@ test('Push: Empfänger kann entschlüsseln, Signatur stimmt', async () => {
   const h = await vapid('https://web.push.apple.com/x', { VAPID_PRIVATE: JSON.stringify(await s.exportKey('jwk', v.privateKey)), VAPID_PUBLIC: 'P', VAPID_SUBJECT: 'https://example.org' });
   const [a, b, c] = /t=([^,]+),/.exec(h)[1].split('.');
   assert.ok(await s.verify({ name: 'ECDSA', hash: 'SHA-256' }, v.publicKey, unb64(c), enc.encode(a + '.' + b)));
+});
+test('Warnmeldungen: akut vor erhöht, Grün warnt nicht', () => {
+  const j = 1.8e12, leer = { ereignisse: [], vona: { color: 'GREEN', t: j }, hebung: [], faktor: 1 };
+  assert.deepEqual(warnungen('etna', leer, j), []);
+  const w = warnungen('stromboli', { ...leer, vona: { color: 'ORANGE', t: j, url: 'x' }, ereignisse: [{ id: 'a', kind: 'beben', t: j - 1000, mag: 3.4 }, { id: 'b', kind: 'beben', t: j - 2000, mag: 3.1 }] }, j);
+  assert.deepEqual(w.map(x => x.stufe), [2, 1]); assert.match(w[0].titel, /3,4/); assert.match(w[0].text, /1 weiteres/);
 });

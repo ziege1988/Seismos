@@ -1,4 +1,4 @@
-import { VULKANE, TAG, STD, TREMOR } from './config.js';
+import { VULKANE, TAG, STD } from './config.js';
 import * as A from './analyse.js';
 import { pruefeZugang, login } from './zugang.js';
 import { cron } from './cron.js';
@@ -32,7 +32,7 @@ export default {
         return r ? bild(r.jpg) : json({ fehler: 'nicht gefunden' }, 404);
       }
       const v = p[1], c = Object.hasOwn(VULKANE, v || '') && VULKANE[v];
-      if (p[0] === 'v' && c && c.kategorien.includes(p[2])) {
+      if (p[0] === 'v' && c && (c.diagramme.includes(p[2]) || p[2] === 'kamera' && c.kamera)) {
         const h = Math.min(Math.max(+u.searchParams.get('h') || c.stunden, 1), 2160);
         return json(await { beben, tremor, waerme, hebung, kamera, so2: async () => ({}) }[p[2]](env, v, h, bis));
       }
@@ -96,13 +96,12 @@ async function archiv(env, v, id) {
 async function uebersicht(env) {
   const jetzt = Date.now(), db = env.DB;
   return Promise.all(Object.entries(VULKANE).map(async ([id, c]) => {
-    const haupt = c.kategorien[0];
-    const d = haupt === 'tremor' ? await tremor(env, id, 24, jetzt) : await beben(env, id, c.stunden, jetzt);
-    const [ev, vona] = await Promise.all([
-      eins(db, 'SELECT id, title, t FROM events WHERE vulkan=? ORDER BY t DESC LIMIT 1', id),
-      c.kamera ? eins(db, 'SELECT t, color FROM vona WHERE vulkan=? ORDER BY t DESC LIMIT 1', id) : null]);
-    const mehr = haupt === 'tremor' ? (d.analyse.faktor || 0) >= TREMOR.erhoeht : /deutlich mehr/.test(d.analyse.bild[0] || '');
-    const stufe = ev && jetzt - ev.t < TAG ? 2 : mehr ? 1 : 0;
-    return { id, name: c.name, ort: c.ort, haupt, stufe, titel: d.analyse.titel, unter: d.analyse.unter, von: d.von, bis: d.bis, punkte: d.punkte.map(p => ({ t: p.t, v: p.v })), ereignis: ev, vona };
+    const haupt = c.diagramme[0], hat = k => c.diagramme.includes(k);
+    const [b, t, ereignisse, vona, h] = await Promise.all([
+      haupt === 'beben' ? beben(env, id, c.stunden, jetzt) : null, hat('tremor') ? tremor(env, id, 24, jetzt) : null,
+      alle(db, "SELECT e.id, e.kind, e.t, q.mag FROM events e LEFT JOIN quakes q ON q.vulkan=e.vulkan AND e.id = e.vulkan || '-beben-' || q.id WHERE e.vulkan=? AND e.t>?", id, jetzt - 7 * TAG),
+      c.kamera ? eins(db, 'SELECT t, color, url FROM vona WHERE vulkan=? ORDER BY t DESC LIMIT 1', id) : null, hat('hebung') ? hebung(env, id) : null]);
+    const d = b || t, warnungen = A.warnungen(id, { ereignisse, vona, hebung: h?.punkte || [], faktor: t?.analyse.faktor || 0 }, jetzt);
+    return { id, name: c.name, ort: c.ort, haupt, stufe: Math.max(0, ...warnungen.map(w => w.stufe)), titel: d.analyse.titel, unter: d.analyse.unter, von: d.von, bis: d.bis, punkte: d.punkte.map(p => ({ t: p.t, v: p.v })), warnungen };
   }));
 }

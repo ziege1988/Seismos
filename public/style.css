@@ -20,11 +20,11 @@ h1 { margin: 2px 0 0; font-weight: 700; font-size: clamp(46px, 14.5vw, 76px); li
 h1 em { display: block; font: italic 500 .66em/1.12 Newsreader, Georgia, serif; letter-spacing: -.02em; margin-top: 4px; }
 .reiter, .zeit { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -20px; padding: 0 20px; }
 .reiter::-webkit-scrollbar, .zeit::-webkit-scrollbar { display: none; }
-.reiter { margin-bottom: 20px; }
+.reiter { margin: 18px -20px 0; }
 .reiter a { flex: none; min-height: 44px; display: flex; align-items: center; padding: 0 16px; border-radius: 22px; background: rgba(27,30,66,.88); color: var(--flieder); }
 .reiter a[aria-current] { background: var(--bernstein); color: #1a1630; font-weight: 600; }
-.zeit { margin-top: 18px; gap: 4px; }
-.zeit button { flex: none; min-height: 44px; padding: 0 11px; color: var(--flieder); font-size: 15px; border-bottom: 2px solid transparent; }
+.zeit { margin-top: 18px; gap: 0; }
+.zeit button { flex: none; min-height: 44px; padding: 0 9px; color: var(--flieder); font-size: 15px; border-bottom: 2px solid transparent; }
 .zeit button[aria-pressed=true] { color: var(--creme); border-color: var(--bernstein); }
 .achse { display: flex; justify-content: space-between; gap: 10px; margin-top: 16px; color: var(--flieder); font-size: 15px; }
 .achse b { font-weight: 600; }
@@ -37,7 +37,7 @@ h1 em { display: block; font: italic 500 .66em/1.12 Newsreader, Georgia, serif; 
 .neben { margin: 5px 0 0; color: var(--bernstein); font-size: 18px; }
 .quelle { margin: 14px 0 0; color: #9aa3cc; font-size: 13px; line-height: 1.5; }
 .quelle a, .text a { text-decoration: underline; text-underline-offset: 3px; }
-.text h2, h2 { margin: 26px 0 6px; font-size: 17px; font-weight: 600; }
+.text h3, h2 { margin: 26px 0 6px; font-size: 17px; font-weight: 600; }
 .text p { margin: 0 0 6px; color: #d5d9ee; }
 details { margin-top: 18px; color: var(--flieder); }
 summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
@@ -90,3 +90,19 @@ dialog p { margin: 0; padding: 12px 20px calc(env(safe-area-inset-bottom) + 20px
 .film { border-radius: 14px; overflow: hidden; background: #05081a; aspect-ratio: 5/4; margin-top: 14px; }
 .film img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .film + input { width: 100%; min-height: 44px; accent-color: var(--bernstein); }
+.gross { margin: 2px 0 0; font-weight: 700; font-size: clamp(36px, 11vw, 56px); line-height: 1.02; letter-spacing: -.03em; }
+.gross em { display: block; font: italic 500 .66em/1.15 Newsreader, Georgia, serif; letter-spacing: -.02em; margin-top: 3px; }
+.abschnitt { padding: 30px 0 34px; }
+.abschnitt + .abschnitt { border-top: 1px solid var(--linie); }
+.warnungen > .gross { margin: 40px 0 16px; }
+.warnung { padding: 20px 18px 6px; border-radius: 18px; background: #2b2039; margin-bottom: 14px; }
+.warnung.w2 { background: #4a2430; }
+.warnung h3 { margin: 0; font-size: 32px; line-height: 1.1; letter-spacing: -.025em; }
+.meldung { padding: 12px 0 16px; }
+.meldung + .meldung { border-top: 1px solid var(--linie); }
+.meldung .stufe { color: var(--bernstein); margin: 0; }
+.meldung h4 { margin: 4px 0 4px; font-size: 24px; line-height: 1.18; letter-spacing: -.015em; }
+.meldung p { margin: 0 0 6px; font-size: 17px; color: #e4e2ee; }
+.meldung small { color: var(--flieder); font-size: 13px; }
+.meldung small a { text-decoration: underline; text-underline-offset: 3px; }
+.ruhig { color: var(--flieder); }

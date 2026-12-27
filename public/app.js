@@ -3,14 +3,15 @@ import { karte, tageswert } from '/so2.js';
 
 const TAG = 864e5, app = document.getElementById('app'), leiste = document.getElementById('leiste');
 const V = {
-  flegrei: { name: 'Campi Flegrei', ort: 'bei Neapel', kat: ['beben', 'hebung'], h: 24, p: [.82, .3] },
-  vesuv: { name: 'Vesuv', ort: 'bei Neapel', kat: ['beben'], h: 168, p: [.78, .36] },
-  etna: { name: 'Ätna', ort: 'Sizilien', kat: ['beben', 'tremor', 'waerme', 'so2', 'kamera'], h: 720, p: [.86, .26] },
-  stromboli: { name: 'Stromboli', ort: 'Äolische Inseln', kat: ['tremor', 'waerme', 'kamera', 'beben'], h: 2160, p: [.76, .28] },
+  flegrei: { name: 'Campi Flegrei', ort: 'bei Neapel', dia: ['beben', 'hebung'], h: 24, p: [.82, .3] },
+  vesuv: { name: 'Vesuv', ort: 'bei Neapel', dia: ['beben'], h: 168, p: [.78, .36] },
+  etna: { name: 'Ätna', ort: 'Sizilien', dia: ['beben', 'tremor', 'waerme', 'so2'], cam: true, h: 720, p: [.86, .26] },
+  stromboli: { name: 'Stromboli', ort: 'Äolische Inseln', dia: ['tremor', 'waerme', 'beben'], cam: true, h: 2160, p: [.76, .28] },
 };
-const K = { beben: 'Beben', hebung: 'Bodenhebung', tremor: 'Tremor', waerme: 'Wärme', so2: 'SO₂', kamera: 'Kamera' };
+const K = { beben: 'Beben', hebung: 'Bodenhebung', tremor: 'Tremor', waerme: 'Wärme', so2: 'Schwefeldioxid' };
+const BEREICH = { diagramme: 'Diagramme', webcams: 'Webcams', archiv: 'Archiv' };
 const ZEIT = { beben: [[12, '12 Std.'], [24, '24 Std.'], [168, '7 Tage'], [720, '30 Tage'], [2160, '90 Tage']], tremor: [[12, '12 Std.'], [24, '24 Std.'], [168, '7 Tage']] };
-const STUFE = ['Üblich', 'Erhöht', 'Besonderes Ereignis'];
+const STUFE = ['Keine Warnung', 'Erhöht', 'Akut'];
 
 /** Baut Elemente; Texte landen immer als Text im Dokument, nie als HTML. */
 const h = (n, a = {}, ...k) => { const e = document.createElement(n); for (const [x, v] of Object.entries(a || {})) if (x.startsWith('on')) e.addEventListener(x.slice(2), v); else if (v === true) e.setAttribute(x, ''); else if (v != null && v !== false) e.setAttribute(x, v); e.append(...k.flat(Infinity).filter(x => x != null && x !== '')); return e; };
@@ -46,10 +47,10 @@ async function zeige() {
   const nr = ++lauf; aufraeumen.forEach(f => f()); aufraeumen = [];
   const w = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent), v = Object.hasOwn(V, w[0]) ? w[0] : null;
   leiste.hidden = false;
-  leiste.querySelectorAll('a').forEach((a, i) => { if (i === (w[0] === 'archiv' ? 1 : w[0] === 'push' ? 2 : 0)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  leiste.querySelectorAll('a').forEach((a, i) => { if (i === (w[0] === 'push' ? 1 : 0)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   linien(v ? V[v].p : [.84, .24]);
   try {
-    const s = v ? await vulkan(v, V[v].kat.includes(w[1]) ? w[1] : V[v].kat[0]) : w[0] === 'archiv' ? await archiv(w[1]) : w[0] === 'push' ? await push() : await start();
+    const s = v ? await vulkan(v, w[1] === 'archiv' || w[1] === 'webcams' && V[v].cam ? w[1] : 'diagramme') : w[0] === 'archiv' && w[1] ? await ereignis(w[1]) : w[0] === 'push' ? await push() : await start();
     if (nr !== lauf) return;
     app.replaceChildren(...s); scrollTo(0, 0);
     app.querySelector('.reiter [aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
@@ -68,45 +69,58 @@ function anmelden() {
 }
 
 async function start() {
-  const d = await api('uebersicht');
+  const d = await api('uebersicht'), ruhig = d.filter(k => !k.warnungen.length).map(k => k.name);
   return [kopf(), h('div', { class: 'karten' }, d.map(k => h('a', { class: 'karte', href: '#/' + k.id },
     h('div', {}, h('h2', {}, k.name), h('div', { class: 'ort' }, k.ort)),
     h('div', { class: 'wert' }, h('b', {}, k.haupt === 'tremor' ? 'Tremor: ' + k.titel : k.titel), h('em', {}, k.unter)),
     funke({ ...k, flaeche: k.haupt === 'tremor', max: k.haupt === 'beben' ? 3 : 0 }),
     h('div', { class: 'stufe s' + k.stufe }, h('i'), STUFE[k.stufe])))),
+  h('section', { class: 'warnungen' }, h('h2', { class: 'gross' }, 'Warnmeldungen'),
+    d.filter(k => k.warnungen.length).sort((a, b) => b.stufe - a.stufe).map(k => h('article', { class: 'warnung w' + k.stufe }, h('h3', {}, h('a', { href: '#/' + k.id }, k.name)),
+      k.warnungen.map(w => h('div', { class: 'meldung' }, h('div', { class: 'stufe s' + w.stufe }, h('i'), w.stufe === 2 ? 'Akut' : 'Erhöht'), h('h4', {}, w.id ? h('a', { href: '#/archiv/' + encodeURIComponent(w.id) }, w.titel) : w.titel), h('p', {}, w.text), h('small', {}, w.url ? link(w.url, w.quelle) : w.quelle))))),
+    ruhig.length ? h('p', { class: 'ruhig' }, `${ruhig.join(' und ')}: keine Warnmeldungen.`) : ''),
   h('p', { class: 'hinweis' }, 'Die Einstufung ist eine eigene Auswertung offener Messdaten und keine amtliche Warnung. Maßgeblich sind INGV und Zivilschutz.')];
 }
 
-const kopfVulkan = (v, kat) => [kopf(), h('a', { class: 'zurueck', href: '#/' }, '‹ Alle Vulkane'),
-  h('nav', { class: 'reiter', 'aria-label': 'Kategorien ' + V[v].name }, V[v].kat.map(k => h('a', { href: `#/${v}/${k}`, 'aria-current': k === kat && 'page' }, K[k])))];
-const titel = (v, a, b) => [h('div', { class: 'kicker' }, `${V[v].name} · ${V[v].ort}`), h('h1', {}, a, h('em', {}, b))];
+const kopfVulkan = (v, b) => [kopf(), h('a', { class: 'zurueck', href: '#/' }, '‹ Alle Vulkane'), h('h1', {}, V[v].name, h('em', {}, V[v].ort)),
+  h('nav', { class: 'reiter', 'aria-label': 'Bereiche ' + V[v].name }, Object.keys(BEREICH).filter(k => k !== 'webcams' || V[v].cam).map(k => h('a', { href: `#/${v}${k === 'diagramme' ? '' : '/' + k}`, 'aria-current': k === b && 'page' }, BEREICH[k])))];
+const titel = (kat, a, b) => [h('div', { class: 'kicker' }, K[kat]), h('h2', { class: 'gross' }, a, h('em', {}, b))];
 const achse = (l, r) => h('div', { class: 'achse' }, h('b', {}, l), h('span', {}, r));
-const texte = a => h('section', { class: 'text' }, a.bild.length ? [h('h2', {}, 'Was du siehst'), a.bild.map(x => h('p', {}, x))] : [], h('h2', {}, 'Was zu erwarten ist'), h('p', {}, a.ausblick));
+const texte = a => h('section', { class: 'text' }, a.bild.length ? [h('h3', {}, 'Was du siehst'), a.bild.map(x => h('p', {}, x))] : [], h('h3', {}, 'Was zu erwarten ist'), h('p', {}, a.ausblick));
 const tabelle = (kopfz, z) => h('details', {}, h('summary', {}, 'Werte als Tabelle'), h('table', {}, h('tr', {}, kopfz.map(x => h('th', { scope: 'col' }, x))), z.map(r => h('tr', {}, r.map(x => h('td', {}, x))))));
 const link = (u, t) => h('a', { href: u, target: '_blank', rel: 'noopener' }, t);
 
-async function vulkan(v, kat) {
-  const box = h('div'), k = kopfVulkan(v, kat);
-  if (kat === 'kamera') box.append(...await kamera(v));
-  else if (kat === 'so2') box.append(...await so2(v));
-  else {
-    let std = kat === 'beben' ? V[v].h : 24, nr = 0;
-    const lade = async () => {
-      const n = ++nr; box.querySelector('.dia')?.classList.add('laedt');
+async function vulkan(v, b) {
+  if (b === 'webcams') return [...kopfVulkan(v, b), ...await kamera(v)];
+  if (b === 'archiv') return [...kopfVulkan(v, b), ...await archiv(v)];
+  return [...kopfVulkan(v, b), ...await Promise.all(V[v].dia.map((k, i) => abschnitt(v, k, i === 0)))];
+}
+
+/** Ein Diagramm mit Text. Jeder Abschnitt lädt für sich, ein Ausfall betrifft nur ihn. */
+async function abschnitt(v, kat, warten) {
+  const box = h('section', { class: 'abschnitt', 'aria-label': K[kat] }, h('div', { class: 'kicker' }, K[kat]), h('p', { class: 'quelle' }, 'Wird geladen …'));
+  let std = kat === 'beben' ? V[v].h : 24, nr = 0;
+  const lade = async () => {
+    const n = ++nr; box.querySelector('.dia')?.classList.add('laedt');
+    try {
+      if (kat === 'so2') return box.replaceChildren(...await so2(v));
       const d = await api(`v/${v}/${kat}?h=${std}`); if (n !== nr) return;
-      const zeit = ZEIT[kat] && h('div', { class: 'zeit', role: 'group', 'aria-label': 'Zeitraum' }, ZEIT[kat].map(([x, t]) => h('button', { 'aria-pressed': String(x === std), onclick: () => { std = x; lade().catch(zeige); } }, t)));
-      box.replaceChildren(...ansicht(v, kat, d, zeit));
-    };
-    await lade();
-  }
-  return [...k, box];
+      const zeit = ZEIT[kat] && h('div', { class: 'zeit', role: 'group', 'aria-label': 'Zeitraum ' + K[kat] }, ZEIT[kat].map(([x, t]) => h('button', { 'aria-pressed': String(x === std), onclick: () => { std = x; lade(); } }, t)));
+      box.replaceChildren(...ansicht(v, kat, d, zeit).filter(x => x));
+    } catch (e) {
+      if (e instanceof Anmeldung) return anmelden();
+      box.replaceChildren(h('div', { class: 'kicker' }, K[kat]), h('p', { class: 'fehler' }, e.message), h('button', { class: 'knopf zwei', onclick: lade }, 'Erneut laden'));
+    }
+  };
+  const l = lade(); if (warten) await l;
+  return box;
 }
 
 function ansicht(v, kat, d, zeit) {
   const a = d.analyse, P = d.punkte, bis = d.bis, von = d.von;
   const satz = [h('p', { class: 'kern' }, a.haupt), a.neben && h('p', { class: 'neben' }, a.neben)];
   const spanne = `${tag(von)}, ${uhr(von)} Uhr bis ${tag(bis)}, ${uhr(bis)} Uhr`;
-  const t = titel(v, a.titel, a.unter), O = 'Ortszeit in Italien';
+  const t = titel(kat, a.titel, a.unter), O = 'Ortszeit in Italien';
   if (kat === 'beben') {
     const max = Math.max(...P.map(p => p.v)), g = v === 'flegrei' || v === 'vesuv';
     return [...t, zeit, achse(g ? 'Magnitude (Md)' : 'Magnitude', O), diagramm({ von, bis, punkte: P, max: Math.max(3, Math.ceil(max)), schritt: 1, betont: p => p.v >= 3 || p.v === max, praefix: 'Magnitude ', tipp: p => p.tiefe == null ? '' : zahl(p.tiefe) + ' km tief', titel: `${a.titel} ${a.unter}` }), ...satz,
@@ -140,7 +154,7 @@ async function so2(v) {
   setze(wahl);
   const knoepfe = h('div', { class: 'zeit', role: 'group', 'aria-label': 'Kartentag' }, P.slice(-7).map(p => h('button', { 'aria-pressed': String(p === wahl), onclick: e => { knoepfe.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', 'false')); e.currentTarget.setAttribute('aria-pressed', 'true'); setze(p); } }, tag(p.t))));
   const mittel = P.reduce((a, b) => a + b.v, 0) / P.length;
-  return [...titel(v, `${zahl(l.v)} DU`, l.tag === tage.at(-1) ? 'Schwefeldioxid heute' : 'Schwefeldioxid zuletzt'), achse('SO₂ (Dobson-Einheiten)', 'Tageswerte'),
+  return [...titel('so2', `${zahl(l.v)} DU`, l.tag === tage.at(-1) ? 'Schwefeldioxid heute' : 'Schwefeldioxid zuletzt'), achse('SO₂ (Dobson-Einheiten)', 'Tageswerte'),
     diagramm({ von: P[0].t - .48 * TAG, bis: l.t + .4 * TAG, punkte: P, betont: p => p === m, einheit: 'DU', nurTag: true, max: 4, titel: 'Schwefeldioxid am Ätna' }),
     h('p', { class: 'kern' }, `Am ${tag(m.t)} war die Gaswolke mit ${zahl(m.v)} DU am stärksten.`), h('p', { class: 'neben' }, l.v > mittel * 1.5 ? 'Zuletzt liegt der Wert über dem Zwei-Wochen-Mittel.' : 'Zuletzt liegt der Wert im Rahmen der zwei Wochen.'),
     knoepfe, h('div', { class: 'karteso2' }, bild), cap,
@@ -161,7 +175,7 @@ async function kamera(v) {
   const iv = setInterval(neu, 18e4); aufraeumen.push(() => clearInterval(iv));
   const heiss = d.galerie.some(g => g.score >= 1);
   const F = { GREEN: 'Grün', YELLOW: 'Gelb', ORANGE: 'Orange', RED: 'Rot' };
-  return [...titel(v, 'Live', v === 'stromboli' ? 'und die letzten Ausbrüche' : 'vom Gipfel'),
+  return [h('h2', {}, 'Live'),
     h('div', { class: 'live' }, h('iframe', { src: `https://garr.tv/videos/embed/${d.live}?autoplay=1&muted=1&title=0&warningTitle=0&peertubeLink=0`, title: `Livekanal ${V[v].name}`, allow: 'autoplay; fullscreen', allowfullscreen: true, sandbox: 'allow-same-origin allow-scripts allow-popups' })),
     h('p', { class: 'quelle' }, v === 'stromboli' ? 'INGV-Livekanal der Äolischen Inseln. Er zeigt im Wechsel auch Vulcano.' : 'INGV-Livekanal mit allen Ätna-Kameras.'),
     h('h2', {}, heiss ? 'Auffälligste Aufnahmen' : 'Klarste Aufnahmen'),
@@ -172,16 +186,14 @@ async function kamera(v) {
     h('p', { class: 'quelle' }, 'Bilder: INGV, Osservatorio Etneo (CC BY 4.0) · Livebild über garr.tv')];
 }
 
-async function archiv(id) {
-  if (id && !Object.hasOwn(V, id)) return ereignis(id);
-  const d = await api('archiv' + (id ? '?vulkan=' + id : ''));
-  return [kopf(), h('h1', { style: 'margin:20px 0 18px' }, 'Archiv'), h('nav', { class: 'reiter', 'aria-label': 'Vulkan wählen' }, h('a', { href: '#/archiv', 'aria-current': !id && 'page' }, 'Alle'), Object.entries(V).map(([k, x]) => h('a', { href: '#/archiv/' + k, 'aria-current': k === id && 'page' }, x.name))),
-    d.length ? h('ul', { class: 'liste' }, d.map(e => h('li', {}, h('a', { href: '#/archiv/' + encodeURIComponent(e.id) }, h('b', {}, e.title), h('span', {}, lang(e.t)), h('span', {}, V[e.vulkan].name + (e.bilder ? ` · ${e.bilder} Bilder` : '')))))) : h('p', {}, 'Hier erscheinen besondere Ereignisse, sobald sie auftreten.')];
+async function archiv(v) {
+  const d = await api('archiv?vulkan=' + v);
+  return [d.length ? h('ul', { class: 'liste' }, d.map(e => h('li', {}, h('a', { href: '#/archiv/' + encodeURIComponent(e.id) }, h('b', {}, e.title), h('span', {}, lang(e.t)), e.bilder ? h('span', {}, `Zeitraffer mit ${e.bilder} Bildern`) : '')))) : h('p', {}, 'Hier erscheinen besondere Ereignisse, sobald sie auftreten.')];
 }
 async function ereignis(id) {
   const e = await api('archiv/' + encodeURIComponent(id)); if (e.fehler) throw new Error('Dieses Ereignis gibt es nicht mehr.');
   const kat = e.kind === 'tremor' || e.kind === 'vona' ? 'tremor' : 'beben', d = await api(`v/${e.vulkan}/${kat}?h=12&bis=${e.t + 6 * 36e5}`), a = d.analyse, max = Math.max(...d.punkte.map(p => p.v));
-  const out = [kopf(), h('a', { class: 'zurueck', href: '#/archiv' }, '‹ Archiv'), h('div', { class: 'kicker' }, `${V[e.vulkan].name} · ${V[e.vulkan].ort}`), h('h1', { style: 'font-size:clamp(34px,10vw,54px)' }, e.title, h('em', {}, lang(e.t) + ' Uhr')), h('p', { class: 'neben' }, e.text)];
+  const out = [kopf(), h('a', { class: 'zurueck', href: `#/${e.vulkan}/archiv` }, `‹ Archiv ${V[e.vulkan].name}`), h('div', { class: 'kicker' }, `${V[e.vulkan].name} · ${V[e.vulkan].ort}`), h('h1', { style: 'font-size:clamp(34px,10vw,54px)' }, e.title, h('em', {}, lang(e.t) + ' Uhr')), h('p', { class: 'neben' }, e.text)];
   if (e.bilder.length) {
     const im = h('img', { alt: 'Zeitraffer der Wärmekamera' }), sl = h('input', { type: 'range', min: 0, max: e.bilder.length - 1, value: 0, 'aria-label': 'Bild im Zeitraffer' }), cap = h('p', { class: 'quelle' }); let i = 0, spielt = true;
     const vor = e.bilder.map(t => Object.assign(new Image(), { src: `/api/bild/ereignis/${encodeURIComponent(id)}/${t}` }));

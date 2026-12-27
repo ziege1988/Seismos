@@ -8,7 +8,7 @@ export const uhr = t => FU.format(t);
 export const datum = t => FD.format(t);
 export const zeitraum = h => ({ 12: 'in zwölf Stunden', 24: 'in 24 Stunden', 168: 'in sieben Tagen', 720: 'in 30 Tagen', 2160: 'in 90 Tagen' })[h] || `in ${h} Stunden`;
 const wann = (t, h) => (h > 24 ? `Am ${datum(t)} um ${uhr(t)} Uhr` : `Um ${uhr(t)} Uhr`);
-const tiefe = d => (d < 1 ? `rund ${Math.max(100, Math.round(d * 10) * 100)} Meter tief` : `rund ${de(d)} Kilometer tief`);
+const tiefe = d => (d < 1 ? `rund ${Math.max(100, Math.round(d * 10) * 100)} Meter tief` : `rund ${de(d, d < 10 ? 1 : 0)} Kilometer tief`);
 const median = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : null; };
 
 /** @param q Beben mit Magnitude  @param auto Zahl ungeprüfter Meldungen ohne Magnitude  @param mittel übliche Zahl im gleichen Zeitraum */
@@ -34,7 +34,7 @@ export function bebenAnalyse(v, h, q, auto, mittel) {
   bild.push(stark ? `${stark === 1 ? 'Ein Beben erreichte' : `${stark} Beben erreichten`} mindestens Magnitude 3 und ${stark === 1 ? 'dürfte' : 'dürften'} im Umkreis spürbar gewesen sein.`
     : schwach > n / 2 ? 'Die meisten blieben unter Magnitude 1 und waren nur messbar, nicht spürbar.' : 'Alle blieben unter Magnitude 3.');
   const tief = median(q.filter(x => x.depth != null).map(x => x.depth));
-  if (tief != null) bild.push(`Die typische Herdtiefe lag bei ${de(tief)} Kilometern.`);
+  if (tief != null) bild.push(`Die typische Herdtiefe lag bei ${de(tief, tief < 10 ? 1 : 0)} Kilometern.`);
   if (auto) bild.push(`${auto} automatische ${auto === 1 ? 'Meldung hat' : 'Meldungen haben'} noch keine Magnitude und ${auto === 1 ? 'fehlt' : 'fehlen'} im Diagramm.`);
   return { ...kopf, haupt: `${wann(max.t, h)} war das stärkste Beben mit Magnitude ${de(max.mag)}.`, neben: max.depth == null ? '' : `Der Bebenherd lag ${tiefe(max.depth)}.`, bild, ausblick };
 }
@@ -76,6 +76,25 @@ export function hebungAnalyse(p, gesamt) {
     neben: gesamt ? `Seit Januar 2025 sind es rund ${de(gesamt.total, gesamt.total % 1 ? 1 : 0)} Zentimeter.` : '',
     bild: [`Gemessen wird mit GPS an der Station RITE in Pozzuoli. Die Unsicherheit beträgt ±${de(l.err, 0)} mm.`, `Stand: Wochenbulletin vom ${datum(l.t)}${gesamt ? `, Gesamtwert vom ${datum(gesamt.t)}` : ''}`], ausblick,
   };
+}
+
+const STUFEN = { YELLOW: ['Gelb', 'Der Vulkan zeigt Anzeichen erhöhter Unruhe.'], ORANGE: ['Orange', 'Erhöhte Unruhe oder ein Ausbruch mit wenig oder ohne Asche.'], RED: ['Rot', 'Ein Ausbruch mit viel Asche steht bevor oder läuft.'] };
+/** Warnmeldungen eines Vulkans, wichtigste zuerst. stufe 2 = akut, 1 = erhöht. */
+export function warnungen(v, { ereignisse, vona, hebung, faktor }, jetzt) {
+  const out = [], b = ereignisse.filter(e => e.kind === 'beben'), s = ereignisse.filter(e => e.kind === 'schwarm').length;
+  const frisch = ereignisse.some(e => (e.kind === 'beben' || e.kind === 'schwarm') && jetzt - e.t < TAG) ? 2 : 1;
+  if (b.length) {
+    const m = b.reduce((x, y) => (y.mag > x.mag ? y : x)), r = b.length - 1;
+    const mehr = [r && `${r} ${r === 1 ? 'weiteres stärkeres Beben' : 'weitere stärkere Beben'}`, s && (s === 1 ? 'ein Bebenschwarm' : `${s} Bebenschwärme`)].filter(Boolean).join(' und ');
+    out.push({ stufe: frisch, titel: `Beben der Stärke\u00a0${de(m.mag)}`, text: `Am ${datum(m.t)} um ${uhr(m.t)} Uhr.${mehr ? ` Dazu ${mehr} in den letzten sieben Tagen.` : ''}`, quelle: 'Eigene Auswertung, Daten vom INGV', id: m.id });
+  } else if (s) out.push({ stufe: frisch, titel: s === 1 ? 'Bebenschwarm' : `${s} Bebenschwärme`, text: `In den letzten sieben Tagen, zuletzt am ${datum(Math.max(...ereignisse.map(e => e.t)))}.`, quelle: 'Eigene Auswertung, Daten vom INGV' });
+  if (faktor >= TREMOR.erhoeht) out.push({ stufe: faktor >= TREMOR.faktor ? 2 : 1, titel: faktor >= TREMOR.faktor ? 'Tremor stark erhöht' : 'Tremor erhöht', text: `Aktuell ${de(faktor)}-fach über dem Üblichen. Kräftigere Ausbrüche sind möglich, sicher ist das nicht.`, quelle: 'Eigene Berechnung aus INGV-Signalen' });
+  if (vona && STUFEN[vona.color]) { const [f, t] = STUFEN[vona.color]; out.push({ stufe: vona.color === 'RED' ? 2 : 1, titel: `Flugwarnstufe ${f}`, text: `${t} Gilt seit ${datum(vona.t)}`, quelle: 'Amtliche Meldung des INGV für die Luftfahrt', url: vona.url }); }
+  if (hebung.length) {
+    const l = hebung.at(-1), a = [...hebung].reverse().find(x => x.t <= l.t - 28 * TAG);
+    if (a && l.v - a.v >= 3) out.push({ stufe: 1, titel: 'Boden hebt sich schneller', text: `${de(l.v, 0)} mm pro Monat statt ${de(a.v, 0)} mm vor vier Wochen. Der neue Wert ist noch vorläufig.`, quelle: `Wochenbulletin des INGV vom ${datum(l.t)}`, url: l.url });
+  }
+  return out.sort((x, y) => y.stufe - x.stufe);
 }
 
 export function bebenEreignis(v, q) {
