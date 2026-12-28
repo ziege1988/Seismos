@@ -113,7 +113,7 @@ export async function raumkarte({ vulkan, punkte, ort, km, magma }) {
   if (top) schilder.push(schild(de(top.p.v), ...ort3(top), 'spitze'));
   const einzeln = magma ? MAGMA[vulkan].teile.filter(t => t.name) : []; for (const t of einzeln) schilder.push(schild(t.name, 0, 0, -t.bis * kz, 'glut'));
   if (magma && !einzeln.length) { const M = MAGMA[vulkan], t = M.teile.at(-1), [x, y] = form ? M.mess.mitte : [0, 0]; schilder.push(schild(M.name || 'Magma, geschätzt', x / R, y / R, -(form ? M.mess.oben ?? M.mess.bis : t.bis) * kz, form && M.mess.oben ? 'glut oben' : 'glut')); }
-  if (magma) { const M = MAGMA[vulkan]; schilder.push(schild(`Erdmantel, ab etwa ${M.moho} km`, 0, 0, -(M.moho + unten) / 2 * kz, 'glut')); if (M.ohneForm) schilder.push(schild(M.ohneForm.name, 0, 0, -(M.ohneForm.ab + 4) * kz, 'glut')); }
+  if (magma) { const M = MAGMA[vulkan]; schilder.push(schild(`Erdmantel, ab etwa ${M.moho} km`, 0, 0, -(M.moho + unten) / 2 * kz, 'glut')); if (M.ohneForm) schilder.push(schild(M.ohneForm.name, 0, 0, -M.ohneForm.tief * kz, 'glut')); }
   const tiefen = [0, ...marken].map(z => ({ ...schild(de(z, z % 1 ? 1 : 0) + ' km', 0, 0, -z * kz, 'tiefe'), z: -z * kz }));
   box.append(tip, zurueck, auf, osm); let gross = false;
   const klein = { yaw: -.42, pitch: .24, zoom: 1.06 }, hochkant = { yaw: -.42, pitch: .3, zoom: 1.22 }; let start = klein; const b = blick[vulkan] ||= { ...klein };

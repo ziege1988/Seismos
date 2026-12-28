@@ -80,7 +80,7 @@ export function querschnitt({ vulkan, punkte, ort, km, magma, form }) {
 
   if (magma) {
     const M = MAGMA[vulkan], t = M.teile.at(-1), name = M.name || 'Magma, geschätzt', stil = { fill: '#ffd9b8', ...saum };
-    svg.append(text((L + W - R) / 2, (Y(M.moho) + H - B) / 2 + 4, `Erdmantel, ab etwa ${M.moho} km`, stil)); if (M.ohneForm) svg.append(text(X(0), Y(M.ohneForm.ab + 5), M.ohneForm.name, stil));
+    svg.append(text((L + W - R) / 2, (Y(M.moho) + H - B) / 2 + 4, `Erdmantel, ab etwa ${M.moho} km`, stil)); if (M.ohneForm) svg.append(text(X(0), Y(M.ohneForm.tief), M.ohneForm.name, stil));
     if (form) svg.append(text(Math.max(L + 58, X(M.mess.mitte[0])), M.mess.oben ? Y(M.mess.oben) - 7 : Math.min(H - B - 6, Y(M.mess.bis) + 14), name, stil)); else for (const q of M.teile.filter(q => q.name).length ? M.teile.filter(q => q.name) : t ? [t] : []) { const breit = X(q.r) - X(0); svg.append(text(X(0), breit < 60 ? Y(q.bis) + 15 : Y((q.von + q.bis) / 2) + 4, q.name || name, stil)); }
   }
 
