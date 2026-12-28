@@ -57,14 +57,14 @@ async function beben(env, v) {
     ab = Math.min(...neu.map(x => x.t));
     etag = r.headers.get('etag');
   } else if (c.beben === 'koeln') {
-    const jetzt = new Date(), j = jetzt.getUTCFullYear(), alt = await lies(db, 'etag:' + v), kopf = { Range: 'bytes=0-30000' };
+    const jetzt = new Date(), j = jetzt.getUTCFullYear(), alt = await lies(db, 'etag:' + v), kopf = { Range: 'bytes=0-30000' }; // Der Server beachtet den Ausschnitt nicht immer, daher unten zusätzlich gekürzt.
     if (jetzt.getUTCMonth()) {
       const r = await Q.hole(Q.koelnUrl(j), { headers: { ...kopf, ...(alt ? { 'If-None-Match': alt } : {}) } });
       if (r.status === 304) return 'unverändert';
-      neu = Q.leseKoeln(await r.text(), v); etag = r.headers.get('etag');
+      neu = Q.leseKoeln((await r.text()).slice(0, 30000), v); etag = r.headers.get('etag');
     } else { // Im Januar fehlt die neue Jahresdatei anfangs, das Vorjahr wird noch ergänzt.
       const l = await Promise.all([Q.hole(Q.koelnUrl(j), { headers: kopf }).then(r => r.text()).catch(e => { if (/404|416/.test(e.message)) return ''; throw e; }), Q.hole(Q.koelnUrl(j - 1), { headers: kopf }).then(r => r.text())]);
-      neu = l.flatMap(t => Q.leseKoeln(t, v));
+      neu = l.flatMap(t => Q.leseKoeln(t.slice(0, 30000), v));
     }
     if (!neu.length) throw new Error('Die Erdbebenliste aus Köln ist leer oder hat ein neues Format');
     ab = Math.min(...neu.map(x => x.t));
