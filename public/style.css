@@ -103,8 +103,18 @@ td:last-child, th:last-child { text-align: right; }
 .schild.name { color: var(--creme); font-size: 13px; font-weight: 600; }
 .schild.spitze { color: #efb47c; font-size: 14px; font-weight: 600; margin-left: 25px; }
 .schild.glut { color: #ffc9a3; margin-top: 12px; }
+.schild.glut.oben { margin-top: -12px; }
 .schild.tiefe { font-family: "DM Mono", monospace; font-size: 10.5px; }
 .heim { position: absolute; right: 6px; top: 4px; min-height: 40px; padding: 0 10px; color: var(--flieder); font-size: 13px; }
+.auf { position: absolute; left: 6px; bottom: 2px; min-height: 44px; padding: 0 10px; color: var(--creme); font-size: 13px; }
+#raumfenster { border: 0; width: 100%; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: calc(env(safe-area-inset-top) + 4px) 0 calc(env(safe-area-inset-bottom) + 10px); background: #0d1229; color: var(--creme); overflow: hidden; }
+#raumfenster[open] { display: flex; flex-direction: column; }
+#raumfenster .blattkopf { padding: 0 20px; }
+#raumfenster .blattkopf b { font-size: 18px; }
+#raumfenster .raum { flex: 1; height: auto; min-height: 0; border-radius: 0; }
+#raumfenster canvas { position: absolute; inset: 0; touch-action: none; }
+#raumfenster .auf { display: none; }
+#raumfenster .quelle { margin: 8px 20px 0; text-align: center; }
 .bebenkarte { margin: 10px 0 0; border-radius: 14px; overflow: hidden; background: #0d1229; }
 .kacheln, .ton { position: absolute; inset: 0; }
 .kacheln { filter: grayscale(1) invert(1) brightness(.85) contrast(.9); }

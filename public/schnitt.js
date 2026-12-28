@@ -6,7 +6,7 @@ const de = (n, d = 1) => n.toLocaleString('de-DE', { minimumFractionDigits: d, m
 const W = 440, H = 330, L = 28, R = 10, B = 30, MEER = 76; // MEER = Höhe des Meeresspiegels im Bild
 
 /** @param o {vulkan, punkte:[{t,v,lat,lon,tiefe}], ort:{lat,lon,name}, km: kleinste Breite} */
-export function querschnitt({ vulkan, punkte, ort, km, magma }) {
+export function querschnitt({ vulkan, punkte, ort, km, magma, form }) {
   const { km: halb, m } = PROFIL[vulkan], grad = 111.2 * Math.cos(ort.lat * Math.PI / 180);
   const P = punkte.filter(p => p.lon != null && p.tiefe != null).map(p => ({ p, x: (p.lon - ort.lon) * grad, z: Math.max(0, p.tiefe) }));
   const weit = P.map(q => Math.abs(q.x)).sort((a, b) => a - b), rand = Math.min(halb, Math.max(km / 2, (weit[Math.ceil(weit.length * .95) - 1] || 0) * 1.12));
@@ -20,7 +20,7 @@ export function querschnitt({ vulkan, punkte, ort, km, magma }) {
   const echt = (H - B - MEER) / unten, f = Math.max(26 / hoch, Math.min(52 / hoch, echt)), YL = h => MEER - Math.max(0, h) * f;
 
   const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Querschnitt mit ${drin.length} Beben unter der Landschaft` }), id = 's' + Math.random().toString(36).slice(2, 8), defs = el('defs');
-  const verlauf = (n, stufen, a) => { const g = el(a ? 'linearGradient' : 'radialGradient', { id: id + n, ...a }); g.append(...stufen.map(([o, c, d]) => el('stop', { offset: o, 'stop-color': c, 'stop-opacity': d }))); return g; }, senk = { x1: 0, y1: 0, x2: 0, y2: 1 };
+  const verlauf = (n, stufen, a, rund) => { const g = el(a && !rund ? 'linearGradient' : 'radialGradient', { id: id + n, ...a }); g.append(...stufen.map(([o, c, d]) => el('stop', { offset: o, 'stop-color': c, 'stop-opacity': d }))); return g; }, senk = { x1: 0, y1: 0, x2: 0, y2: 1 };
   const kasten = el('clipPath', { id: id + 'c' }); kasten.append(el('rect', { x: L, y: 0, width: W - L - R, height: H - B }));
   defs.append(kasten, verlauf('g', [[0, '#ec8a4c', .95], [.35, '#d9713c', .55], [1, '#d9713c', 0]]), verlauf('b', [[0, '#5a3a4a', .85], [.3, '#33294f', .75], [1, '#141a3c', .55]], senk), verlauf('l', [[0, '#a8705a', 1], [1, '#5a3a4a', 1]], senk));
   svg.append(defs);
@@ -29,8 +29,12 @@ export function querschnitt({ vulkan, punkte, ort, km, magma }) {
   const linie = land.map(([x, h], i) => `${i ? 'L' : 'M'}${X(x).toFixed(1)} ${YL(h).toFixed(1)}`).join('');
   bild.append(el('path', { d: `${linie}L${X(land.at(-1)[0])} ${MEER + .5}L${X(land[0][0])} ${MEER + .5}Z`, fill: `url(#${id}l)` }));
   if (magma) {
-    defs.append(verlauf('m', [[0, '#ff7a3c', .55], [.7, '#d9552c', .34], [1, '#d9552c', .1]]));
-    for (const t of MAGMA[vulkan].teile) bild.append(el('ellipse', { cx: X(0), cy: Y((t.von + t.bis) / 2), rx: X(t.r) - X(0), ry: Y(t.bis / 2) - Y(t.von / 2), fill: `url(#${id}m)`, stroke: '#f09a63', 'stroke-width': 1, 'stroke-opacity': .8, 'stroke-dasharray': '4 4' }));
+    // Weicher Rand und heller Kern: Die Übergänge sind auch in Wirklichkeit fließend
+    defs.append(verlauf('m', [[0, '#ffd08a', 1], [.3, '#ff9440', 1], [.7, '#e0501f', .95], [1, '#8f2417', .85]], { cx: '42%', cy: '36%', r: '72%', gradientUnits: 'objectBoundingBox' }, 1));
+    const weich = el('filter', { id: id + 'w', x: '-30%', y: '-30%', width: '160%', height: '160%' }), hof = el('filter', { id: id + 'h', x: '-60%', y: '-60%', width: '220%', height: '220%' }); weich.append(el('feGaussianBlur', { stdDeviation: 1.6 })); hof.append(el('feGaussianBlur', { stdDeviation: 9 })); defs.append(weich, hof);
+    const koerper = MAGMA[vulkan].teile.map(t => ['ellipse', { cx: X(0), cy: Y((t.von + t.bis) / 2), rx: X(t.r) - X(0), ry: Y(t.bis / 2) - Y(t.von / 2) }]);
+    if (form) koerper.unshift(['path', { d: form.umriss.map(([x, z], i) => `${i ? 'L' : 'M'}${X(x).toFixed(1)} ${Y(z).toFixed(1)}`).join('') + 'Z' }]);
+    for (const [n, a] of koerper) bild.append(el(n, { ...a, fill: '#e0501f', 'fill-opacity': .5, filter: `url(#${id}h)` }), el(n, { ...a, fill: `url(#${id}m)`, 'fill-opacity': .8, filter: `url(#${id}w)` }));
   }
   const text = (x, y, t, a = {}) => el('text', { x, y, fill: '#b4bbdc', 'font-size': 11.5, 'font-family': 'DM Sans', 'text-anchor': 'middle', ...a }, t), saum = { 'paint-order': 'stroke', stroke: '#15183a', 'stroke-width': 3.5, 'stroke-linejoin': 'round' };
   for (let z = s; z <= unten + 1e-9; z += s) svg.append(el('line', { x1: L, x2: W - R, y1: Y(z), y2: Y(z), stroke: '#8f9cd4', 'stroke-opacity': .16, 'stroke-width': .8 }), text(L - 8, Y(z) + 4, de(z, z % 1 ? 1 : 0), { 'text-anchor': 'end', 'font-size': 12.5 }));
@@ -62,7 +66,10 @@ export function querschnitt({ vulkan, punkte, ort, km, magma }) {
     svg.append(el('circle', { cx: x, cy: y, r: 19, fill: `url(#${id}g)` }), el('circle', { cx: x, cy: y, r: 4, fill: '#f0c78c', stroke: '#1c1a33', 'stroke-width': 1.1 }), text(x + (r ? 9 : -9), y + 5, de(top.p.v), { fill: '#efb47c', 'font-size': 15, 'font-weight': 600, 'text-anchor': r ? 'start' : 'end', ...saum }));
   }
 
-  if (magma) { const t = MAGMA[vulkan].teile.at(-1); svg.append(text(X(0), X(t.r) - X(0) < 60 ? Y(t.bis) + 15 : Y((t.von + t.bis) / 2) + 4, 'Magma, geschätzt', { fill: '#ffc9a3', ...saum })); }
+  if (magma) {
+    const M = MAGMA[vulkan], t = M.teile.at(-1), name = M.name || 'Magma, geschätzt', stil = { fill: '#ffd9b8', ...saum };
+    if (form) svg.append(text(Math.max(L + 58, X(M.mess.mitte[0])), M.mess.oben ? Y(M.mess.oben) - 7 : Math.min(H - B - 6, Y(M.mess.bis) + 14), name, stil)); else if (t) svg.append(text(X(0), X(t.r) - X(0) < 60 ? Y(t.bis) + 15 : Y((t.von + t.bis) / 2) + 4, name, stil));
+  }
 
   const box = document.createElement('div'), tip = document.createElement('div'), ring = el('circle', { r: 8, fill: 'none', stroke: '#fdf6ec', 'stroke-width': 1.4, visibility: 'hidden' });
   box.className = 'dia'; tip.className = 'tipp'; tip.hidden = true; svg.append(ring); box.append(svg, tip);
