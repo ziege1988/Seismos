@@ -107,11 +107,15 @@ td:last-child, th:last-child { text-align: right; }
 .schild.tiefe { font-family: "DM Mono", monospace; font-size: 10.5px; }
 .heim { position: absolute; right: 6px; top: 4px; min-height: 40px; padding: 0 10px; color: var(--flieder); font-size: 13px; }
 .auf { position: absolute; left: 6px; bottom: 2px; min-height: 44px; padding: 0 10px; color: var(--creme); font-size: 13px; }
-#raumfenster { border: 0; width: 100%; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: calc(env(safe-area-inset-top) + 4px) 0 calc(env(safe-area-inset-bottom) + 10px); background: #0d1229; color: var(--creme); overflow: hidden; }
+#raumfenster { border: 0; width: 100%; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0 0 calc(env(safe-area-inset-bottom) + 10px); background: #0d1229; color: var(--creme); overflow: hidden; }
 #raumfenster[open] { display: flex; flex-direction: column; }
-#raumfenster .blattkopf { padding: 0 20px; }
+#raumfenster .blattkopf { position: absolute; z-index: 1; inset: calc(env(safe-area-inset-top) + 10px) 14px auto 20px; pointer-events: none; }
+.kreuz { pointer-events: auto; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: var(--creme); background: rgba(38,45,92,.72); border: 1px solid rgba(180,187,220,.28); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.kreuz:active { background: rgba(70,80,145,.9); }
+.kreuz:focus-visible { outline: 2px solid var(--creme); outline-offset: 2px; }
+#raumfenster .heim { top: auto; right: auto; left: 14px; bottom: 6px; min-height: 40px; padding: 0 14px; border-radius: 20px; color: var(--creme); background: rgba(38,45,92,.72); border: 1px solid rgba(180,187,220,.28); }
 #raumfenster .blattkopf b { font-size: 18px; }
-#raumfenster .raum { flex: 1; height: auto; min-height: 0; border-radius: 0; }
+#raumfenster .raum { flex: 1; background: radial-gradient(90% 60% at 50% 42%, #1d2350, #0d1229); height: auto; min-height: 0; border-radius: 0; }
 #raumfenster canvas { position: absolute; inset: 0; touch-action: none; }
 #raumfenster .auf { display: none; }
 #raumfenster .quelle { margin: 8px 20px 0; text-align: center; }

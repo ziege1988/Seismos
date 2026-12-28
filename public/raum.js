@@ -1,6 +1,6 @@
 // 3D-Ansicht: Gelände mit Kartenbild, darunter Beben und vermutete Magmaspeicher. Reines WebGL, ohne Bibliothek.
 import { lang, schritt } from '/chart.js';
-import { MAGMA, koerperdaten, magmaTiefe, SCHICHT, rand, dicke, schlote, windung } from '/magma.js';
+import { MAGMA, koerperdaten, magmaTiefe, magmaBreite, SCHICHT, rand, dicke, schlote, windung } from '/magma.js';
 const de = (n, d = 1) => n.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
 const h = (n, c, t) => { const e = document.createElement(n); if (c) e.className = c; if (t != null) e.textContent = t; return e; };
 const blick = {}; let vorige = null; // Blickwinkel bleibt beim Wechsel des Zeitraums erhalten
@@ -71,7 +71,7 @@ export async function raumkarte({ vulkan, punkte, ort, km, magma }) {
   const [{ default: G }, form] = await Promise.all([import(`/gelaende/${vulkan}.js`), magma ? koerperdaten(vulkan) : null]), roh = Uint8Array.from(atob(G.daten), c => c.charCodeAt(0));
   const gy = 111.2, gx = gy * Math.cos(ort.lat * Math.PI / 180);
   const P = punkte.filter(p => p.lat != null && p.lon != null && p.tiefe != null).map(p => ({ p, x: (p.lon - ort.lon) * gx, y: (p.lat - ort.lat) * gy, z: Math.max(0, p.tiefe) }));
-  const weit = P.map(q => Math.max(Math.abs(q.x), Math.abs(q.y))).sort((a, b) => a - b), R = Math.min(G.km, Math.max(km / 2, (weit[Math.ceil(weit.length * .95) - 1] || 0) * 1.1));
+  const weit = P.map(q => Math.max(Math.abs(q.x), Math.abs(q.y))).sort((a, b) => a - b), R = Math.min(G.km, Math.max(km / 2, magma ? magmaBreite(vulkan) : 0, (weit[Math.ceil(weit.length * .95) - 1] || 0) * 1.1));
   let drin = P.filter(q => Math.max(Math.abs(q.x), Math.abs(q.y)) <= R); const ausserhalb = P.length - drin.length, mt = magma ? magmaTiefe(vulkan) : 0;
   // Beben weit unter dem Vulkan würden den Magmaspeicher unsichtbar klein machen.
   const nah = magma && Math.max(0, ...drin.map(q => q.z)) > 6 * mt, alleN = drin.length; if (nah) drin = drin.filter(q => q.z <= mt);
@@ -178,7 +178,8 @@ export async function raumkarte({ vulkan, punkte, ort, km, magma }) {
   // Dieselbe Ansicht wandert ins Fenster und beim Schließen zurück, Blickwinkel und Bild bleiben dadurch erhalten
   const wechsel = neuStart => { const unberuehrt = ['yaw', 'pitch', 'zoom'].every(k => b[k] === start[k]); start = neuStart; if (unberuehrt) Object.assign(b, start); };
   function fenster() {
-    const d = document.getElementById('raumfenster'), platz = box.parentNode, zu = h('button', 'zu', 'Schließen'), kopf = h('div', 'blattkopf'); if (d.open) return;
+    const d = document.getElementById('raumfenster'), platz = box.parentNode, zu = h('button', 'kreuz'), kopf = h('div', 'blattkopf'); if (d.open) return;
+    zu.setAttribute('aria-label', 'Schließen'); zu.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
     zu.addEventListener('click', () => d.close()); kopf.append(h('b', '', ort.name), zu); gross = true; F.clear(); d.replaceChildren(kopf, box, h('p', 'quelle', 'Ein Finger dreht und kippt, zwei Finger zoomen. Beben antippen für Details.'));
     d.addEventListener('close', () => { gross = false; wechsel(klein); auswahl = null; tip.hidden = true; F.clear(); platz.append(box); d.replaceChildren(); neu(); }, { once: true });
     d.showModal(); if (d.clientHeight > d.clientWidth) wechsel(hochkant); neu();

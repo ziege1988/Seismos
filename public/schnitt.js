@@ -1,7 +1,7 @@
 // Querschnitt von West nach Ost: oben die Landschaft, darunter die Beben in ihrer Tiefe.
 import { el, lang, schritt } from '/chart.js';
 import { PROFIL } from '/profile.js';
-import { MAGMA, magmaTiefe, SCHICHT, grenze, rand as saumform, dicke, schlote, windung } from '/magma.js';
+import { MAGMA, magmaTiefe, magmaBreite, SCHICHT, grenze, rand as saumform, dicke, schlote, windung } from '/magma.js';
 const de = (n, d = 1) => n.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
 const W = 440, H = 330, L = 28, R = 10, B = 30, MEER = 76; // MEER = Höhe des Meeresspiegels im Bild
 
@@ -9,7 +9,7 @@ const W = 440, H = 330, L = 28, R = 10, B = 30, MEER = 76; // MEER = Höhe des M
 export function querschnitt({ vulkan, punkte, ort, km, magma, form }) {
   const { km: halb, m } = PROFIL[vulkan], grad = 111.2 * Math.cos(ort.lat * Math.PI / 180);
   const P = punkte.filter(p => p.lon != null && p.tiefe != null).map(p => ({ p, x: (p.lon - ort.lon) * grad, z: Math.max(0, p.tiefe) }));
-  const weit = P.map(q => Math.abs(q.x)).sort((a, b) => a - b), rand = Math.min(halb, Math.max(km / 2, (weit[Math.ceil(weit.length * .95) - 1] || 0) * 1.12));
+  const weit = P.map(q => Math.abs(q.x)).sort((a, b) => a - b), rand = Math.min(halb, Math.max(km / 2, magma ? magmaBreite(vulkan) : 0, (weit[Math.ceil(weit.length * .95) - 1] || 0) * 1.12));
   let drin = P.filter(q => Math.abs(q.x) <= rand); const mt = magma ? magmaTiefe(vulkan) : 0, ausserhalb = P.length - drin.length, alleN = drin.length;
   // Beben weit unter dem Vulkan würden den Magmaspeicher unsichtbar klein machen.
   const nah = magma && Math.max(0, ...drin.map(q => q.z)) > 6 * mt; if (nah) drin = drin.filter(q => q.z <= mt);
