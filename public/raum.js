@@ -1,15 +1,16 @@
 // 3D-Ansicht: Gelände mit Kartenbild, darunter Beben und vermutete Magmaspeicher. Reines WebGL, ohne Bibliothek.
 import { lang, schritt } from '/chart.js';
+import STADT from '/staedte.js';
 import { MAGMA, koerperdaten, magmaTiefe, magmaBreite, SCHICHT, rand, dicke, schlote, windung } from '/magma.js';
 const de = (n, d = 1) => n.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
 const h = (n, c, t) => { const e = document.createElement(n); if (c) e.className = c; if (t != null) e.textContent = t; return e; };
-// Städte zur Orientierung: [Name, Breite, Länge, Einwohner, Name erst ab diesem Zoom]. Koordinaten und Einwohner: GeoNames, Pozzuoli nach OpenStreetMap. weit = halbe Breite in km, damit die wichtigste Stadt im Bild ist.
+// Städte zur Orientierung: [Name, Breite, Länge des Zentrums, bebaute Fläche in staedte.js, Name erst ab diesem Zoom]. weit = halbe Breite in km, damit die wichtigste Stadt im Bild ist.
 const ORTE = {
-  flegrei: { orte: [['Pozzuoli', 40.8233, 14.1216, 81231], ['Neapel-Bagnoli', 40.8132, 14.1681, 23333]] },
-  vesuv: { weit: 14, orte: [['Neapel', 40.8522, 14.2681, 909048], ['Pompeji', 40.7457, 14.497, 23902]] },
-  etna: { weit: 31, orte: [['Catania', 37.4922, 15.0704, 311584], ['Taormina', 37.8536, 15.2885, 5790]] },
-  stromboli: { orte: [['Ort Stromboli', 38.803, 15.2381, 639, 1.8]] },
-  laach: { orte: [['Andernach', 50.4311, 7.4043, 30408], ['Mayen', 50.328, 7.2228, 19414]] },
+  flegrei: { orte: [['Pozzuoli', 40.8233, 14.1216, 'pozzuoli'], ['Neapel', 40.8522, 14.2681, 'neapel']] },
+  vesuv: { weit: 14, orte: [['Neapel', 40.8522, 14.2681, 'neapel'], ['Pompeji', 40.7497, 14.5005, 'pompeji']] },
+  etna: { weit: 31, orte: [['Catania', 37.5023, 15.0873, 'catania'], ['Taormina', 37.8536, 15.2885, 'taormina']] },
+  stromboli: { orte: [['Ort Stromboli', 38.803, 15.2381, 'stromboli', 1.8]] },
+  laach: { orte: [['Andernach', 50.4311, 7.4043, 'andernach'], ['Mayen', 50.328, 7.2228, 'mayen']] },
 };
 const blick = {}; let vorige = null; // Blickwinkel bleibt beim Wechsel des Zeitraums erhalten
 
@@ -81,12 +82,12 @@ function netz(p, ix) {
   for (const d of ix) { const [a, b, c] = d.map(i => p[i]), u = b.map((x, i) => x - a[i]), v = c.map((x, i) => x - a[i]), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n); if (l < 1e-9) continue; const f = { e: [a, b, c], n, l }; fl.push(f); for (const q of f.e) { const k = key(q); an.has(k) ? an.get(k).push(f) : an.set(k, [f]); } }
   return new Float32Array(fl.flatMap(f => f.e.flatMap(q => { const s = [0, 0, 0]; for (const g of an.get(key(q))) if ((g.n[0] * f.n[0] + g.n[1] * f.n[1] + g.n[2] * f.n[2]) / (g.l * f.l) > .5) for (let i = 0; i < 3; i++) s[i] += g.n[i]; const l = Math.hypot(...s) || 1; return [q[0], q[1], q[2], s[0] / l, s[1] / l, s[2] / l, q[3] || 0]; })));
 }
-/** Miniaturstadt: Häuserblöcke an Straßen, im Kern dichter und höher, am Rand lockerer. Symbol, kein Stadtplan: Nur Ort und Größe (nach Einwohnern) stimmen. boden(x, y) = Höhe im Bildmaß oder null über Wasser. */
-function stadt(x0, y0, einwohner, boden) {
-  const weit = .034 + .000085 * Math.sqrt(einwohner), gross = Math.min(1, Math.sqrt(einwohner / 9e5)), Z = .0088, n = Math.ceil(weit * 1.25 / Z), o = []; let g = Math.round(Math.abs(x0 * 7919 + y0 * 104729) * 1000) % 2147483647 || 1;
+/** Miniaturstadt in echter Größe und Form: Häuserblöcke füllen die bebaute Fläche aus OpenStreetMap, im Kern höher. Die einzelnen Häuser sind Illustration. bebaut(x, y) = liegt dort Stadt, boden(x, y) = Höhe im Bildmaß oder null über Wasser. */
+function stadt(x0, y0, flaeche_, [xa, ya, xb, yb], bebaut, boden) {
+  const weit = Math.sqrt(flaeche_ / Math.PI), gross = Math.min(1, weit / .4), Z = Math.max(.0088, Math.sqrt(flaeche_ / 2000)), F = Z / .0088, hoch = Math.sqrt(F), o = []; let g = Math.round(Math.abs(x0 * 7919 + y0 * 104729) * 1000) % 2147483647 || 1;
   const z = () => (g = g * 48271 % 2147483647) / 2147483647; // fester Zufall, damit die Stadt immer gleich aussieht
-  const dreh = z() * 1.57, co = Math.cos(dreh), si = Math.sin(dreh), f1 = z() * 6, f2 = z() * 6, ort = (u, v) => [x0 + u * co - v * si, y0 + u * si + v * co];
-  const rand = w => weit * (.86 + .16 * Math.sin(w * 2 + f1) + .12 * Math.sin(w * 3 + f2)), biegung = v => .25 * weit * Math.sin(v / weit * 1.4 + f1) * .3;
+  const dreh = z() * 1.57, co = Math.cos(dreh), si = Math.sin(dreh), f1 = z() * 6, ort = (u, v) => [x0 + u * co - v * si, y0 + u * si + v * co];
+  const biegung = v => .075 * weit * Math.sin(v / weit * 1.4 + f1), n = Math.ceil(Math.max(...[[xa, ya], [xb, ya], [xa, yb], [xb, yb]].map(([x, y]) => Math.hypot(x - x0, y - y0))) / Z) + 1, mitte = [0, 0, 0];
   const flaeche = (ton, art, ...e) => { const [a, b, c] = e, u = b.map((q, i) => q - a[i]), v = c.map((q, i) => q - a[i]), m = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...m) || 1; for (let i = 2; i < e.length; i++) for (const q of [e[0], e[i - 1], e[i]]) o.push(...q, m[0] / l, m[1] / l, m[2] / l, ton + art); };
   // Haus mit Rechteck-Grundriss; dach > 0 = Giebeldach. art im Shader: 0 Wand, 2 Dach, 4 Straße
   const haus = (u, v, b, t, h, dach, ton) => {
@@ -97,23 +98,25 @@ function stadt(x0, y0, einwohner, boden) {
   };
   const haeuser = [];
   for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
-    const v = j * Z, u = i * Z + biegung(v), d = Math.hypot(u, v), k = d / rand(Math.atan2(v, u)); if (k > 1) continue;
-    const e = [[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]].map(([p, q]) => { const [x, y] = ort((i + p) * Z + biegung((j + q) * Z), (j + q) * Z), m = boden(x, y); return m == null ? null : [x, y, m + .0016]; });
-    if (e.every(Boolean)) flaeche(.35 + .42 * Math.min(1, (1 - k) * 3), 4, ...e); // Straßen und Plätze zwischen den Häusern
-    const strasse = i % 4 === 0 && n > 5 || j % 5 === 0 && n > 5, zufall = z(), ton = .78 + z() * .22, bb = z(), tt = z(), hh = z(), quer = z() < .5; if (strasse || !i && !j || zufall > 1.12 - k * .62) continue;
-    const kern = Math.max(0, 1 - k * 1.25), b = Z * (.33 + bb * .13), t = Z * (.27 + tt * .13), h = .0032 + hh * .0028 + kern * (.003 + gross * .012 * (.4 + hh)), flach = hh < .18 + gross * .45;
-    haeuser.push([k, () => haus(u + (bb - .5) * .001, v + (tt - .5) * .001, quer ? b : t, quer ? t : b, h, flach ? 0 : .0026, ton)]);
+    const v = j * Z, u = i * Z + biegung(v), [mx, my] = ort(u, v); if (mx < xa || mx > xb || my < ya || my > yb || !bebaut(mx, my)) continue; const k = Math.min(1, Math.hypot(u, v) / weit / 1.4); mitte[0] += mx; mitte[1] += my; mitte[2]++;
+    const e = [[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]].map(([p, q]) => { const [x, y] = ort((i + p) * Z + biegung((j + q) * Z), (j + q) * Z), m = boden(x, y); return m == null ? null : [x, y, m + .0016 * hoch]; });
+    if (e.every(Boolean)) flaeche(.62, 4, ...e); // Straßen und Plätze zwischen den Häusern
+    const strasse = i % 4 === 0 && n > 5 || j % 5 === 0 && n > 5, zufall = z(), ton = .78 + z() * .22, bb = z(), tt = z(), hh = z(), quer = z() < .5; if (strasse || !i && !j || zufall > .95 - k * .25) continue;
+    const kern = Math.max(0, 1 - k * 1.25), b = Z * (.33 + bb * .13), t = Z * (.27 + tt * .13), h = hoch * (.0032 + hh * .0028 + kern * (.003 + gross * .009 * (.4 + hh))), flach = hh < .18 + gross * .45;
+    haeuser.push([k, () => haus(u + (bb - .5) * .001, v + (tt - .5) * .001, quer ? b : t, quer ? t : b, h, flach ? 0 : .0026 * hoch, ton)]);
   }
   for (const q of haeuser) q[1]();
   // Kirche in der Mitte: Schiff mit Giebel und Turm mit Spitze
-  const kh = .008 + gross * .006; haus(.0035, 0, .0062, .0034, kh * .8, .004, .96); haus(-.0045, 0, .0021, .0021, kh * 1.9, 0, 1);
-  const m = boden(...ort(-.0045, 0)); if (m != null) { const e = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([p, q]) => [...ort(-.0045 + p * .0025, q * .0025), m + kh * 1.9]), sp = [...ort(-.0045, 0), m + kh * 1.9 + .009]; for (let i = 0; i < 4; i++) flaeche(.8, 2, e[i], e[(i + 1) % 4], sp); }
-  return { d: new Float32Array(o), weit };
+  if (bebaut(x0, y0)) {
+    const kh = hoch * (.008 + gross * .005), q = F * .0021; haus(.0035 * F, 0, .0062 * F, .0034 * F, kh * .8, .004 * hoch, .96); haus(-.0045 * F, 0, q, q, kh * 1.9, 0, 1);
+    const m = boden(...ort(-.0045 * F, 0)); if (m != null) { const e = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([p, t]) => [...ort(-.0045 * F + p * q * 1.2, t * q * 1.2), m + kh * 1.9]), sp = [...ort(-.0045 * F, 0), m + kh * 1.9 + .009 * hoch]; for (let i = 0; i < 4; i++) flaeche(.8, 2, e[i], e[(i + 1) % 4], sp); }
+  }
+  return { d: new Float32Array(o), weit: Math.min(.04, weit), mitte: mitte[2] ? [mitte[0] / mitte[2], mitte[1] / mitte[2]] : null };
 }
 const HAUS = [`attribute vec3 p, n; attribute float k; uniform mat4 m; varying vec3 vn; varying float t; void main(){ gl_Position=m*vec4(p,1.); vn=n; t=k; }`,
-`precision mediump float; varying vec3 vn; varying float t; void main(){ vec3 n=normalize(vn); float l=.5+.6*max(0.,dot(n,normalize(vec3(-.55,.45,.7)))), a=t>3.5?t-4.:t>1.5?t-2.:t; // Licht wie beim Gelände
- if(t>3.5){ float o=.8*(a*2.-.6); gl_FragColor=vec4(vec3(.47,.46,.40)*l*o,o); return; } // Stadtfläche durchscheinend, zum Rand hin auslaufend
- vec3 c=t>1.5?vec3(.62,.53,.47):vec3(.86,.84,.78); gl_FragColor=vec4(c*a*mix(.3,1.,l),1.); }`];
+`precision mediump float; varying vec3 vn; varying float t; uniform float o; void main(){ vec3 n=normalize(vn); float l=.5+.6*max(0.,dot(n,normalize(vec3(-.55,.45,.7)))), a=t>3.5?t-4.:t>1.5?t-2.:t; // Licht wie beim Gelände
+ if(t>3.5){ float q=o*.75; gl_FragColor=vec4(vec3(.47,.46,.40)*l*q,q); return; } // Stadtfläche durchscheinend, zum Rand hin auslaufend
+ vec3 c=t>1.5?vec3(.62,.53,.47):vec3(.86,.84,.78); gl_FragColor=vec4(c*a*mix(.3,1.,l)*o,o); }`];
 const LIN = [`attribute vec3 p; uniform mat4 m; void main(){ gl_Position=m*vec4(p,1.); }`, `precision mediump float; uniform vec4 f; void main(){ gl_FragColor=vec4(f.rgb*f.a,f.a); }`];
 
 /** @param o {vulkan, punkte, ort:{lat,lon,name}, km, magma:boolean} */
@@ -157,8 +160,17 @@ export async function raumkarte({ vulkan, punkte, ort, km, magma }) {
   const einzeln = magma ? MAGMA[vulkan].teile.filter(t => t.name) : []; for (const t of einzeln) schilder.push(schild(t.name, 0, 0, -t.bis * kz, 'glut'));
   if (magma && !einzeln.length) { const M = MAGMA[vulkan], t = M.teile.at(-1), [x, y] = form ? M.mess.mitte : [0, 0]; schilder.push(schild(M.name || 'Magma, geschätzt', x / R, y / R, -(form ? M.mess.oben ?? M.mess.bis : t.bis) * kz, form && M.mess.oben ? 'glut oben' : 'glut')); }
   if (magma) { const M = MAGMA[vulkan]; schilder.push(schild(`Erdmantel, ab etwa ${M.moho} km`, 0, 0, -(M.moho + unten) / 2 * kz, 'glut')); if (M.ohneForm) schilder.push(schild(M.ohneForm.name, 0, 0, -M.ohneForm.tief * kz, 'glut')); }
-  const boden = (x, y) => { if (Math.max(Math.abs(x), Math.abs(y)) > .985) return null; const z = hoehe(x * R, y * R); return z > 0 ? z * kh : null; };
-  const staedte = ORTE[vulkan].orte.map(([name, la, lo, einwohner, ab = 0]) => ({ name, ab, einwohner, x: (lo - ort.lon) * gx / R, y: (la - ort.lat) * gy / R })).filter(o => Math.max(Math.abs(o.x), Math.abs(o.y)) < .98).map(o => ({ ...schild(o.name, o.x, o.y, hoehe(o.x * R, o.y * R) * kh, 'ort'), ...stadt(o.x, o.y, o.einwohner, boden), ab: o.ab }));
+  const boden = (x, y) => { if (Math.max(Math.abs(x), Math.abs(y)) > .985) return null; if (hoehe(x * R, y * R) <= 0) return null;
+    // Höhe genau auf den gezeichneten Geländedreiecken, sonst versinken Häuser an steilen Hängen
+    const u = (x + 1) / 2 * (N - 1), v = (y + 1) / 2 * (N - 1), i = u | 0, j = v | 0, a = u - i, b = v - j, p = an(i + 1, j), q = an(i, j + 1); return a + b < 1 ? an(i, j) * (1 - a - b) + p * a + q * b : an(i + 1, j + 1) * (a + b - 1) + p * (1 - b) + q * (1 - a); };
+  const staedte = ORTE[vulkan].orte.map(([name, la, lo, k, ab = 0]) => {
+    const M = STADT[k], bit = Uint8Array.from(atob(M.d), c => c.charCodeAt(0)), x = (lo - ort.lon) * gx / R, y = (la - ort.lat) * gy / R, u0 = (M.w - ort.lon) * gx / R, v0 = (M.n - ort.lat) * gy / R, du = M.dx * gx / R, dv = M.dy * gy / R, K = .985;
+    const bebaut = (p, q) => { const i = Math.floor((p - u0) / du), j = Math.floor((v0 - q) / dv), n = j * M.b + i; return i >= 0 && j >= 0 && i < M.b && j < M.h && Math.max(Math.abs(p), Math.abs(q)) < K && (bit[n >> 3] >> (7 - n % 8) & 1) === 1; };
+    let n = 0; for (let j = 0; j < M.h; j++) for (let i = 0; i < M.b; i++) if (bebaut(u0 + (i + .5) * du, v0 - (j + .5) * dv)) n++;
+    if (n * du * dv < .0004) return null; // liegt nicht im Ausschnitt
+    const s = stadt(x, y, n * du * dv, [Math.max(-K, u0), Math.max(-K, v0 - M.h * dv), Math.min(K, u0 + M.b * du), Math.min(K, v0)], bebaut, boden), [sx, sy] = bebaut(x, y) ? [x, y] : s.mitte || [x, y];
+    return { ...schild(name, sx, sy, hoehe(sx * R, sy * R) * kh, 'ort'), ...s, ab };
+  }).filter(Boolean);
   const haeuser = new Float32Array(staedte.reduce((n, t) => n + t.d.length, 0)); staedte.reduce((n, t) => { haeuser.set(t.d, n); return n + t.d.length; }, 0);
   const tiefen = [0, ...marken].map(z => ({ ...schild(de(z, z % 1 ? 1 : 0) + ' km', 0, 0, -z * kz, 'tiefe'), z: -z * kz }));
   box.append(tip, zurueck, auf, osm); let gross = false;
@@ -205,7 +217,7 @@ export async function raumkarte({ vulkan, punkte, ort, km, magma }) {
     // Gelände zuletzt und durchscheinend: erst nur Tiefe, dann Farbe, damit sich Hänge nicht doppelt überlagern
     gl.useProgram(X.gel.p); gl.bindBuffer(gl.ARRAY_BUFFER, X.bg); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, X.ig); l = [attr(X.gel, 'p', 3, 6, 0), attr(X.gel, 'n', 3, 6, 3)]; gl.uniformMatrix4fv(X.gel.u('m'), false, mvpN); gl.uniform1f(X.gel.u('hz'), gipfel * kh); gl.uniform1f(X.gel.u('da'), bild ? 1 : 0); gl.uniform1f(X.gel.u('deck'), magma ? .56 : .62); gl.uniform1f(X.gel.u('seen'), vulkan === 'stromboli' ? 0 : 1);
     gl.bindTexture(gl.TEXTURE_2D, X.tex); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.colorMask(false, false, false, false); gl.drawElements(gl.TRIANGLES, ix.length, gl.UNSIGNED_SHORT, 0); gl.colorMask(true, true, true, true); gl.drawElements(gl.TRIANGLES, ix.length, gl.UNSIGNED_SHORT, 0); frei(l);
-    if (haeuser.length) { gl.useProgram(X.haus.p); gl.bindBuffer(gl.ARRAY_BUFFER, X.bh); gl.uniformMatrix4fv(X.haus.u('m'), false, mvpN); l = [attr(X.haus, 'p', 3, 7, 0), attr(X.haus, 'n', 3, 7, 3), attr(X.haus, 'k', 1, 7, 6)]; gl.drawArrays(gl.TRIANGLES, 0, haeuser.length / 7); frei(l); }
+    if (haeuser.length) { gl.useProgram(X.haus.p); gl.bindBuffer(gl.ARRAY_BUFFER, X.bh); gl.uniformMatrix4fv(X.haus.u('m'), false, mvpN); l = [attr(X.haus, 'p', 3, 7, 0), attr(X.haus, 'n', 3, 7, 3), attr(X.haus, 'k', 1, 7, 6)]; gl.uniform1f(X.haus.u('o'), .72); gl.colorMask(false, false, false, false); gl.drawArrays(gl.TRIANGLES, 0, haeuser.length / 7); gl.colorMask(true, true, true, true); gl.drawArrays(gl.TRIANGLES, 0, haeuser.length / 7); frei(l); }
     // Beschriftung als HTML, bleibt dadurch beim Zoomen scharf
     const setze = (e, p) => { const [x, y] = aufBild(p); e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`; };
     for (const t of schilder) setze(t.e, t.p);
