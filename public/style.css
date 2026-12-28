@@ -104,6 +104,9 @@ td:last-child, th:last-child { text-align: right; }
 .schild.spitze { color: #efb47c; font-size: 14px; font-weight: 600; margin-left: 25px; }
 .schild.glut { color: #ffc9a3; margin-top: 12px; }
 .schild.glut.oben { margin-top: -12px; }
+.schild.ort { width: 5px; height: 5px; border-radius: 50%; background: var(--creme); box-shadow: 0 0 0 1.5px #0d1229b0; }
+.schild.ort i { position: absolute; left: 2.5px; top: 2.5px; font-style: normal; font-size: 11px; color: #dfe3fb; }
+.schild.ort[hidden] { display: none; }
 .schild.tiefe { font-family: "DM Mono", monospace; font-size: 10.5px; }
 .heim { position: absolute; right: 6px; top: 4px; min-height: 40px; padding: 0 10px; color: var(--flieder); font-size: 13px; }
 .auf { position: absolute; left: 6px; bottom: 2px; min-height: 44px; padding: 0 10px; color: var(--creme); font-size: 13px; }
