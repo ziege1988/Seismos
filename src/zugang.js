@@ -13,7 +13,7 @@ const marke = async env => hex(await hmac(env.ACCESS_CODE, 'seismos-sitzung-1'))
 /** Gibt null zurück, wenn der Zugang erlaubt ist, sonst die Fehlerantwort. */
 export async function pruefeZugang(req, env) {
   if (!env.ACCESS_CODE) return antwort({ fehler: 'Zugangscode ist noch nicht eingerichtet' }, 503);
-  const c = /(?:^|;\s*)seismos=([0-9a-f]+)/.exec(req.headers.get('cookie') || '');
+  const c = /(?:^|;\s*)seismos=([0-9a-f]+)/.exec(req.headers.get('cookie') || '') || /^Bearer ([0-9a-f]+)$/.exec(req.headers.get('authorization') || ''); // Cookie am Handy, Kopfzeile auf dem Tablet
   return c && gleich(c[1], await marke(env)) ? null : antwort({ fehler: 'Anmeldung nötig' }, 401);
 }
 
@@ -22,12 +22,13 @@ export async function login(req, env) {
   const k = 'login:' + Math.floor(Date.now() / 9e5); // höchstens 20 Fehlversuche je Viertelstunde
   const n = +(await env.DB.prepare('SELECT v FROM state WHERE k=?').bind(k).first())?.v || 0;
   if (n >= 20) return antwort({ fehler: 'Zu viele Versuche. Bitte in 15 Minuten erneut.' }, 429);
-  const { code } = await req.json().catch(() => ({}));
+  const { code, tafel } = await req.json().catch(() => ({}));
   const ok = gleich(hex(await hmac('v', String(code ?? '').trim())), hex(await hmac('v', env.ACCESS_CODE)));
   if (!ok) {
     await env.DB.batch([env.DB.prepare("DELETE FROM state WHERE k LIKE 'login:%' AND k<>?").bind(k), env.DB.prepare("INSERT INTO state VALUES (?, '1') ON CONFLICT(k) DO UPDATE SET v=CAST(v AS INTEGER)+1").bind(k)]);
     return antwort({ fehler: 'Der Code stimmt nicht.' }, 401);
   }
+  if (tafel === true) return antwort({ ok: true, zugang: await marke(env) }, 200); // eingebettet kämen Cookies nicht an
   const sicher = new URL(req.url).protocol === 'https:' ? '; Secure' : '';
   return antwort({ ok: true }, 200, { 'set-cookie': `seismos=${await marke(env)}; Path=/; Max-Age=34560000; HttpOnly; SameSite=Strict${sicher}` });
 }

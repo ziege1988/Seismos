@@ -20,3 +20,13 @@ Kartengrundlage: OpenStreetMap, lädt erst beim Öffnen der Karte.
 Quellen: INGV (GOSSIP, FDSN/EIDA, Osservatorio Etneo, Osservatorio Vesuviano), Erdbebenstation Bensberg der Universität zu Köln (private Nutzung mit Quellenangabe frei), garr.tv, NASA FIRMS und GIBS. Seismos ist keine amtliche Warnung.
 
 `src/forschung.js` sucht alle drei Monate bei Crossref und Zenodo nach neuen Studien und Messmodellen zu den Magmakammern (nur nach Titel gefiltert). Funde kommen als Push und als Info-Fenster auf der Startseite.
+
+## Tablet in Home Assistant
+`/tablet` ist die Querformat-Ansicht ohne Push. Nur diese Adresse darf eingebettet werden. In Home Assistant eine Ansicht vom Typ „Panel (eine Karte)“ anlegen und darin eine Webseiten-Karte:
+
+```yaml
+type: iframe
+url: https://seismos.ziege-machmaeh.workers.dev/tablet
+```
+
+Der Zugangscode wird einmal auf dem Tablet eingegeben. Neue Daten kommen alle zehn Minuten, solange die Ansicht sichtbar ist. Gestaltung: `public/tablet.css`.

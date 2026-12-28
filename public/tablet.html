@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="de" class="tafel">
+<head>
+<meta charset="utf-8">
+<title>Seismos</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b1026">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/tablet.css">
+</head>
+<body>
+<canvas id="linien" aria-hidden="true"></canvas>
+<main id="app" tabindex="-1"></main>
+<dialog id="lupe" aria-label="Aufnahme"></dialog>
+<dialog id="raumfenster" aria-label="3D-Karte der Beben"></dialog>
+<dialog id="blatt" aria-labelledby="blatt-titel"></dialog>
+<script src="/start.js"></script>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

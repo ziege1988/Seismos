@@ -5,6 +5,8 @@ import { querschnitt } from '/schnitt.js';
 import { MAGMA, koerperdaten } from '/magma.js';
 
 const TAG = 864e5, app = document.getElementById('app'); let angemeldet = true;
+// /tablet läuft eingebettet in Home Assistant. Dort kommen keine Cookies an, deshalb merkt sich diese Ansicht den Zugang selbst.
+const TAFEL = document.documentElement.classList.contains('tafel'); let zugang = null; if (TAFEL) try { zugang = localStorage.getItem('zugang'); } catch { /* ohne Speicher gilt die Anmeldung bis zum Schließen */ }
 const V = {
   flegrei: { name: 'Campi Flegrei', ort: 'bei Neapel', dia: ['beben', 'hebung'], h: 24, p: [.82, .3], krater: { lat: 40.827, lon: 14.139, name: 'Solfatara' }, km: 9 },
   vesuv: { name: 'Vesuv', ort: 'bei Neapel', dia: ['beben'], h: 168, p: [.78, .36], krater: { lat: 40.821, lon: 14.426, name: 'Vesuv' }, km: 9 },
@@ -23,8 +25,18 @@ const grund = k => { const w = k.warnungen[0]; return !w ? STUFE[0] : w.ausfall 
 /** Baut Elemente; Texte landen immer als Text im Dokument, nie als HTML. */
 const h = (n, a = {}, ...k) => { const e = document.createElement(n); for (const [x, v] of Object.entries(a || {})) if (x.startsWith('on')) e.addEventListener(x.slice(2), v); else if (v === true) e.setAttribute(x, ''); else if (v != null && v !== false) e.setAttribute(x, v); e.append(...k.flat(Infinity).filter(x => x != null && x !== '')); return e; };
 class Anmeldung extends Error {}
+const ausweis = () => (zugang ? { authorization: 'Bearer ' + zugang } : {});
+/** Setzt ein gespeichertes Bild. Auf dem Tablet geht der Zugang beim Laden mit. */
+function quelle(im, u) {
+  if (!TAFEL) { im.src = u; return im; }
+  fetch(u, { headers: ausweis() }).then(r => (r.ok ? r.blob() : null)).then(b => { if (b) { const o = URL.createObjectURL(b); aufraeumen.push(() => URL.revokeObjectURL(o)); im.src = o; } }).catch(() => {});
+  return im;
+}
+/** Auf dem Tablet liegt der Inhalt in Spalten, am Handy bleibt er untereinander. */
+const wand = (art, k) => (TAFEL ? [h('div', { class: 'wand ' + art }, k)] : k);
+const gruppen = (k, neu) => k.flat(Infinity).filter(x => x).reduce((g, x) => { if (!g.length || neu(x)) g.push([]); g.at(-1).push(x); return g; }, []).map(g => h('div', {}, g));
 async function api(p, post) {
-  const r = await fetch('/api/' + p, post ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(post) } : {});
+  const r = await fetch('/api/' + p, post ? { method: 'POST', headers: { 'content-type': 'application/json', ...ausweis() }, body: JSON.stringify(post) } : { headers: ausweis() });
   const d = await r.json().catch(() => ({}));
   if (r.status === 401 && p !== 'login') throw new Anmeldung();
   if (!r.ok) throw new Error(d.fehler || 'Der Server antwortet nicht. Bitte später erneut versuchen.');
@@ -53,6 +65,8 @@ function linien([px, py]) {
   x.fillStyle = '#fff1dc'; x.beginPath(); x.arc(X, Y, 4.5, 0, 7); x.fill();
 }
 
+const ABSTAND = 6e5; let beruehrt = 0;
+const unberuehrt = () => !document.hidden && Date.now() - beruehrt > 12e4 && !document.querySelector('dialog[open]');
 let lauf = 0, aufraeumen = [], danach = null; // danach = einmalig nach dem Aufbau der Seite
 async function zeige() {
   const nr = ++lauf; aufraeumen.forEach(f => f()); aufraeumen = [];
@@ -75,7 +89,7 @@ async function zeige() {
 function anmelden() {
   angemeldet = false;
   const f = h('p', { class: 'fehler', role: 'alert' }), i = h('input', { type: 'password', autocomplete: 'current-password', id: 'code', required: true });
-  app.replaceChildren(h('form', { class: 'anmelden', onsubmit: async e => { e.preventDefault(); try { await api('login', { code: i.value }); zeige(); } catch (x) { f.textContent = x.message; } } },
+  app.replaceChildren(h('form', { class: 'anmelden', onsubmit: async e => { e.preventDefault(); try { const r = await api('login', { code: i.value, tafel: TAFEL }); if (TAFEL) { zugang = r.zugang; try { localStorage.setItem('zugang', zugang); } catch { /* siehe oben */ } } zeige(); } catch (x) { f.textContent = x.message; } } },
     h('img', { src: '/logo.svg', alt: 'Seismos' }), h('label', { for: 'code' }, 'Zugangscode'), i, h('button', { class: 'knopf' }, 'Öffnen'), f));
 }
 
@@ -98,21 +112,23 @@ function forschungsfenster(f) {
 async function start() {
   const [d, f] = await Promise.all([api('uebersicht'), api('forschung').catch(e => { if (e instanceof Anmeldung) throw e; return null; })]), neu = f?.funde.length > 0, ruhig = d.filter(k => !k.warnungen.length).map(k => k.name);
   // Das Info-Fenster öffnet sich je Prüfung einmal von selbst, danach bleibt die Zeile unter den Warnmeldungen.
-  if (neu && localStorage.getItem('forschung') !== String(f.letzte)) danach = () => { localStorage.setItem('forschung', f.letzte); forschungsfenster(f); };
-  return [kopf(), h('div', { class: 'karten' }, d.map(k => h('a', { class: 'karte', href: '#/' + k.id },
+  if (neu && !TAFEL && localStorage.getItem('forschung') !== String(f.letzte)) danach = () => { localStorage.setItem('forschung', f.letzte); forschungsfenster(f); };
+  const hinweis = h('p', { class: 'hinweis' }, 'Die Einstufung ist eine eigene Auswertung offener Messdaten und keine amtliche Warnung. Maßgeblich sind INGV und Zivilschutz, für die Eifel der Landeserdbebendienst Rheinland-Pfalz.');
+  const karten = h('div', { class: 'karten' }, d.map(k => h('a', { class: 'karte', href: '#/' + k.id },
     h('div', {}, h('h2', {}, k.name), h('div', { class: 'ort' }, k.ort)),
     h('div', { class: 'wert' }, h('b', {}, k.haupt === 'tremor' ? 'Tremor: ' + k.titel : k.titel), h('em', {}, k.unter)),
     h('div', { class: 'vorschau' }, h('small', {}, k.haupt === 'tremor' ? 'µm/s' : 'Magnitude'), funke({ ...k, flaeche: k.haupt === 'tremor', max: k.haupt === 'beben' ? 3 : 0 })),
-    h('div', { class: 'stufe s' + k.stufe }, h('i'), h('span', {}, grund(k)))))),
-  h('section', { class: 'warnungen' }, h('h2', {}, 'Warnmeldungen'),
+    h('div', { class: 'stufe s' + k.stufe }, h('i'), h('span', {}, grund(k))))));
+  const warnungen = h('section', { class: 'warnungen' }, h('h2', {}, 'Warnmeldungen'),
     d.filter(k => k.warnungen.length).sort((a, b) => b.stufe - a.stufe).map(k => h('article', { class: 'warnung w' + k.stufe }, h('h3', {}, h('a', { href: '#/' + k.id }, k.name)),
       k.warnungen.map(w => h('button', { class: 'meldung s' + w.stufe, 'aria-haspopup': 'dialog', onclick: () => warnfenster(k, w) }, h('i'), h('b', {}, w.titel))))),
-    ruhig.length ? h('p', { class: 'ruhig' }, `${new Intl.ListFormat('de').format(ruhig)}: keine Warnmeldungen.`) : ''),
-  neu ? h('div', { class: 'zeilen' }, h('button', { 'aria-haspopup': 'dialog', onclick: () => forschungsfenster(f) }, h('b', {}, 'Neues zu den Magmakammern'), h('span', {}, String(f.funde.length)))) : '',
-  h('p', { class: 'hinweis' }, 'Die Einstufung ist eine eigene Auswertung offener Messdaten und keine amtliche Warnung. Maßgeblich sind INGV und Zivilschutz, für die Eifel der Landeserdbebendienst Rheinland-Pfalz.')];
+    ruhig.length ? h('p', { class: 'ruhig' }, `${new Intl.ListFormat('de').format(ruhig)}: keine Warnmeldungen.`) : '');
+  const neues = neu ? h('div', { class: 'zeilen' }, h('button', { 'aria-haspopup': 'dialog', onclick: () => forschungsfenster(f) }, h('b', {}, 'Neues zu den Magmakammern'), h('span', {}, String(f.funde.length)))) : '';
+  return TAFEL ? [kopf(), ...wand('uebersicht', [karten, h('div', {}, warnungen, neues, hinweis)])] : [kopf(), karten, warnungen, neues, hinweis];
 }
 
-const kopfVulkan = (v, b) => [kopf(), h('a', { class: 'zurueck', href: '#/' }, '‹ Alle Vulkane'), h('h1', {}, V[v].name, h('em', {}, V[v].ort)),
+const kopfVulkan = (v, b) => { const [k, ...z] = titelzeile(v, b); return TAFEL ? [k, h('div', { class: 'titelzeile' }, z)] : [k, ...z]; };
+const titelzeile = (v, b) => [kopf(), h('a', { class: 'zurueck', href: '#/' }, '‹ Alle Vulkane'), h('h1', {}, V[v].name, h('em', {}, V[v].ort)),
   h('nav', { class: 'reiter', 'aria-label': 'Bereiche ' + V[v].name }, Object.keys(BEREICH).filter(k => k !== 'webcams' || V[v].cam).map(k => h('a', { href: `#/${v}${k === 'diagramme' ? '' : '/' + k}`, 'aria-current': k === b && 'page' }, BEREICH[k])))];
 const titel = (kat, a, b) => [h('div', { class: 'kicker' }, K[kat]), h('h2', { class: 'gross' }, a, h('em', {}, b))];
 const achse = (l, r) => h('div', { class: 'achse' }, h('b', {}, l), h('span', {}, r));
@@ -132,9 +148,9 @@ const tabelle = (kopfz, z) => h('details', {}, h('summary', {}, 'Werte als Tabel
 const link = (u, t) => h('a', { href: u, target: '_blank', rel: 'noopener' }, t);
 
 async function vulkan(v, b) {
-  if (b === 'webcams') return [...kopfVulkan(v, b), ...await kamera(v)];
-  if (b === 'archiv') return [...kopfVulkan(v, b), ...await archiv(v)];
-  return [...kopfVulkan(v, b), ...await Promise.all(V[v].dia.map((k, i) => abschnitt(v, k, i === 0)))];
+  if (b === 'webcams') return [...kopfVulkan(v, b), ...await kamera(v).then(k => (TAFEL ? wand('webcams', gruppen(k, x => x.tagName === 'H2')) : k))];
+  if (b === 'archiv') return [...kopfVulkan(v, b), ...wand('archiv', await archiv(v))];
+  return [...kopfVulkan(v, b), ...wand('diagramme', await Promise.all(V[v].dia.map((k, i) => abschnitt(v, k, i === 0))))];
 }
 
 const FORM = {}; // gemessene Magmakörper
@@ -163,6 +179,7 @@ async function abschnitt(v, kat, warten) {
       box.replaceChildren(h('div', { class: 'kicker' }, K[kat]), h('p', { class: 'fehler' }, e.message), h('button', { class: 'knopf zwei', onclick: lade }, 'Erneut laden'));
     }
   };
+  if (TAFEL) { const iv = setInterval(() => { if (unberuehrt()) lade(); }, ABSTAND); aufraeumen.push(() => clearInterval(iv)); }
   const l = lade(); if (warten) await l;
   return box;
 }
@@ -257,7 +274,7 @@ async function kamera(v) {
     h('div', { class: 'live' }, h('iframe', { src: `https://garr.tv/videos/embed/${d.live}?autoplay=1&muted=1&title=0&warningTitle=0&peertubeLink=0`, title: `Livekanal ${V[v].name}`, allow: 'autoplay; fullscreen', allowfullscreen: true, sandbox: 'allow-same-origin allow-scripts allow-popups' })),
     h('p', { class: 'quelle' }, v === 'stromboli' ? 'INGV-Livekanal der Äolischen Inseln. Er zeigt im Wechsel auch Vulcano.' : 'INGV-Livekanal mit allen Ätna-Kameras.'),
     h('h2', {}, 'Interessanteste Aufnahmen'),
-    d.galerie.length ? h('div', { class: 'galerie' }, d.galerie.map(g => { const s = `/api/bild/${v}/${g.cam}/${g.t}`, t = `${lang(g.t)} Uhr · ${CAM[g.cam] || g.cam}`; return h('button', { onclick: () => lupe(s, t), 'aria-label': 'Vergrößern: ' + t }, h('img', { src: s, alt: '', loading: 'lazy' }), h('span', {}, `${tag(g.t)} ${uhr(g.t)}`)); })) : h('p', {}, 'Noch keine Aufnahmen.'),
+    d.galerie.length ? h('div', { class: 'galerie' }, d.galerie.map(g => { const s = `/api/bild/${v}/${g.cam}/${g.t}`, t = `${lang(g.t)} Uhr · ${CAM[g.cam] || g.cam}`; const im = quelle(h('img', { alt: '', loading: 'lazy' }), s); return h('button', { onclick: () => lupe(im.src, t), 'aria-label': 'Vergrößern: ' + t }, im, h('span', {}, `${tag(g.t)} ${uhr(g.t)}`)); })) : h('p', {}, 'Noch keine Aufnahmen.'),
     h('p', { class: 'quelle' }, v === 'stromboli' ? 'Letzte zwei Tage, automatisch gewählt. Am Stromboli sind das meist Ausbrüche.' : 'Letzte zwei Tage, automatisch nach klarer Sicht gewählt.'),
     h('h2', {}, 'Aktuelles Wärmebild'), h('button', { onclick: () => lupe(still.src, 'Aktuelles Wärmebild'), 'aria-label': 'Wärmebild vergrößern', style: 'display:block;width:100%' }, still),
     d.vona && h('p', { class: 'kern' }, `Flugwarnstufe ${F[d.vona.color] || d.vona.color} seit ${tag(d.vona.t)}`), d.vona && h('p', { class: 'quelle' }, link(d.vona.url, 'INGV-Meldung für die Luftfahrt (PDF, Englisch)')),
@@ -274,15 +291,17 @@ async function ereignis(id) {
   const out = [kopf(), h('a', { class: 'zurueck', href: `#/${e.vulkan}/archiv` }, `‹ Archiv ${V[e.vulkan].name}`), h('div', { class: 'kicker' }, `${V[e.vulkan].name} · ${V[e.vulkan].ort}`), h('h1', { style: 'font-size:clamp(26px,7.4vw,38px)' }, e.title, h('em', {}, lang(e.t) + ' Uhr')), h('p', { class: 'neben' }, e.text)];
   if (e.bilder.length) {
     const im = h('img', { alt: 'Zeitraffer der Wärmekamera' }), sl = h('input', { type: 'range', min: 0, max: e.bilder.length - 1, value: 0, 'aria-label': 'Bild im Zeitraffer' }), cap = h('p', { class: 'quelle' }); let i = 0, spielt = true;
-    const vor = e.bilder.map(t => Object.assign(new Image(), { src: `/api/bild/ereignis/${encodeURIComponent(id)}/${t}` }));
+    const vor = e.bilder.map(t => quelle(new Image(), `/api/bild/ereignis/${encodeURIComponent(id)}/${t}`));
     const s = () => { im.src = vor[i].src; sl.value = i; cap.textContent = `Zeitraffer, Bild von ${uhr(e.bilder[i])} Uhr`; }; s(); sl.addEventListener('input', () => { spielt = false; i = +sl.value; s(); });
     const iv = setInterval(() => { if (spielt) { i = (i + 1) % vor.length; s(); } }, 220); aufraeumen.push(() => clearInterval(iv)); out.push(h('div', { class: 'film' }, im), sl, cap);
   }
   out.push(achse(kat === 'beben' ? 'Magnitude' : 'Bodenschwingung (µm/s)', 'Sechs Stunden davor und danach'), diagramm({ von: d.von, bis: d.bis, punkte: d.punkte, art: kat === 'tremor' ? 'flaeche' : 'stiele', basis: d.basis, max: kat === 'beben' ? Math.max(3, Math.ceil(max)) : 0, schritt: kat === 'beben' ? 1 : 0, betont: p => p.v === max || kat === 'beben' && p.v >= 3, titel: e.title }), texte(V[e.vulkan].name, a));
-  return out;
+  return TAFEL ? [out[0], ...wand('ereignis', gruppen(out.slice(1), x => x.classList.contains('achse')))] : out;
 }
 
+const datenstand = s => [h('h2', {}, 'Datenstand'), s.jobs.length ? h('table', {}, s.jobs.filter(j => j.name !== 'forschung' || !j.ok).sort((a, b) => a.name.localeCompare(b.name)).map(j => h('tr', {}, h('td', {}, NAME(j.name)), h('td', {}, (j.ok ? '' : 'Störung · ') + lang(j.t))))) : h('p', {}, 'Noch kein automatischer Abruf gelaufen.')];
 async function einstellungen() {
+  if (TAFEL) return [kopf(), h('a', { class: 'zurueck', href: '#/' }, '‹ Alle Vulkane'), h('h1', {}, 'Einstellungen'), ...wand('stand', [...datenstand(await api('stand')), h('p', { class: 'quelle' }, 'Push stellst du in Seismos auf dem Handy ein.')])];
   const [s, f] = await Promise.all([api('stand'), api('forschung').catch(() => null)]), installiert = matchMedia('(display-mode: standalone)').matches || navigator.standalone, kann = 'serviceWorker' in navigator && 'PushManager' in window;
   const st = h('p', { role: 'status', class: 'neben' }), reg = kann && await navigator.serviceWorker.ready, abo = reg && await reg.pushManager.getSubscription();
   const { aktiv, opts: o } = await api('push/stand', { endpoint: abo?.endpoint });
@@ -310,7 +329,7 @@ async function einstellungen() {
   return [kopf(), h('a', { class: 'zurueck', href: '#/' }, '‹ Alle Vulkane'), h('h1', {}, 'Einstellungen'), h('h2', {}, 'Push'),
     !kann || !installiert && /iPhone|iPad/.test(navigator.userAgent) ? h('p', { class: 'kern' }, 'Öffne in Safari das Teilen-Menü und wähle „Zum Home-Bildschirm“. Starte Seismos danach von dort, dann kannst du Push einschalten.')
       : !s.vapid ? h('p', { class: 'kern' }, 'Push ist auf dem Server noch nicht eingerichtet.') : [felder, h('button', { class: 'knopf', onclick: an }, aktiv ? 'Speichern' : 'Push einschalten'), h('button', { class: 'knopf zwei', onclick: test }, 'Testnachricht senden'), abo && h('button', { class: 'knopf zwei', onclick: aus }, 'Push ausschalten')], st,
-    h('h2', {}, 'Datenstand'), s.jobs.length ? h('table', {}, s.jobs.filter(j => j.name !== 'forschung' || !j.ok).sort((a, b) => a.name.localeCompare(b.name)).map(j => h('tr', {}, h('td', {}, NAME(j.name)), h('td', {}, (j.ok ? '' : 'Störung · ') + lang(j.t))))) : h('p', {}, 'Noch kein automatischer Abruf gelaufen.')].flat().filter(x => x);
+    ...datenstand(s)].flat().filter(x => x);
 }
 const NAME = n => { const [a, b] = n.split('-'); return ({ beben: 'Beben', tremor: 'Tremor', kamera: 'Kamera', vona: 'Flugwarnungen', waerme: 'Wärme', hebung: 'Bodenhebung', aufnahmen: 'Archivbilder', forschung: 'Studiensuche' }[a] || a) + (V[b] ? ' ' + V[b].name : b ? ' ' + b : ''); };
 
@@ -318,5 +337,9 @@ document.querySelectorAll('dialog').forEach(d => d.addEventListener('click', e =
 addEventListener('hashchange', zeige);
 let zuletzt = Date.now();
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - zuletzt > 5 * 6e4 && angemeldet) zeige(); zuletzt = Date.now(); });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+// Das Tablet bleibt oft an: alle zehn Minuten neue Daten, aber nur solange es sichtbar ist und gerade niemand davor sitzt.
+if (TAFEL) {
+  for (const n of ['pointerdown', 'wheel', 'scroll', 'keydown']) addEventListener(n, () => { beruehrt = Date.now(); }, { passive: true, capture: true });
+  setInterval(() => { if (unberuehrt() && angemeldet && (/^#?\/?$/.test(location.hash) || app.querySelector(':scope > .fehler'))) zeige(); }, ABSTAND);
+} else if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 zeige();

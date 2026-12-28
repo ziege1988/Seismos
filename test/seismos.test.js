@@ -144,3 +144,19 @@ test('Studiensuche ordnet Titel ein und prüft alle drei Monate', async () => {
     assert.equal((await F.stand({ DB })).funde.length, 0); // Bekanntes wird nicht erneut gemeldet
   } finally { globalThis.fetch = g; }
 });
+
+test('Nur die Tablet-Seite ist einbettbar und meldet sich ohne Cookie an', async () => {
+  const { readFileSync } = await import('node:fs'), Z = await import('../src/zugang.js');
+  const kopf = { 'content-security-policy': /Content-Security-Policy: (.*)/.exec(readFileSync(new URL('../public/_headers', import.meta.url), 'utf8'))[1] };
+  const quelltext = readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8'), kopfTablet = new Function('return ' + /kopfTablet = (.*);\n/.exec(quelltext)[1])();
+  assert.match(kopf['content-security-policy'], /frame-ancestors 'none'/);
+  assert.match(kopfTablet(kopf)['content-security-policy'], /img-src 'self' blob: .*frame-ancestors http: https:;/);
+  const env = { ACCESS_CODE: 'geheim', DB: { prepare: () => ({ bind: () => ({ first: async () => null }) }) } };
+  const an = b => Z.login(new Request('https://x/api/login', { method: 'POST', body: JSON.stringify(b) }), env);
+  const handy = await an({ code: 'geheim', tafel: false }); assert.match(handy.headers.get('set-cookie'), /HttpOnly; SameSite=Strict; Secure/); assert.deepEqual(await handy.json(), { ok: true });
+  const tablet = await an({ code: 'geheim', tafel: true }); assert.equal(tablet.headers.get('set-cookie'), null);
+  const { zugang } = await tablet.json(), mit = a => Z.pruefeZugang(new Request('https://x/api/stand', { headers: a }), env);
+  assert.equal(await mit({ authorization: 'Bearer ' + zugang }), null);
+  assert.equal((await mit({ authorization: 'Bearer ' + zugang.replace(/^./, c => (c === '0' ? '1' : '0')) })).status, 401);
+  assert.equal((await mit({})).status, 401);
+});

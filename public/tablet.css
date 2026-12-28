@@ -1,0 +1,47 @@
+/* Tablet im Querformat, eingebettet in Home Assistant. Gilt nur für /tablet, die Handyansicht lädt diese Datei nicht. */
+#linien { max-width: 760px; }
+main { max-width: 1400px; padding: 10px 24px 24px; }
+.wand { display: contents; }
+.anmelden { max-width: 420px; margin: 0 auto; }
+#blatt { max-width: 640px; margin: auto; border-radius: 24px; padding-bottom: 24px; max-height: 90vh; }
+.reiter { margin: 0; padding: 0; }
+
+@media (min-width: 800px) {
+  .kopf { padding-bottom: 6px; }
+  /* Übersicht: Vulkane links, Warnmeldungen rechts */
+  .wand.uebersicht { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 30%); gap: 0 24px; align-items: start; margin-top: 16px; }
+  .uebersicht .karten { grid-template-columns: 1fr 1fr; margin: 0; }
+  .uebersicht .karte { grid-template-columns: minmax(0, 1fr) 46%; min-height: clamp(170px, calc((100vh - 122px) / 3), 236px); align-content: space-between; }
+  .uebersicht .vorschau { min-height: 118px; }
+  .uebersicht .funke { flex: 1; max-height: 130px; }
+  .uebersicht .warnungen > h2 { margin-top: 0; }
+  .uebersicht .hinweis { font-size: 12.5px; }
+  /* Name, Ort und Bereiche in einer Zeile */
+  .titelzeile { display: flex; align-items: center; gap: 0 22px; margin-top: 8px; }
+  .titelzeile h1 { margin: 0; font-size: 32px; display: flex; align-items: baseline; gap: 10px; }
+  .titelzeile h1 em { font-size: 19px; margin: 0; }
+  .titelzeile .reiter { margin-left: auto; }
+  /* Diagramme zu zweit nebeneinander. Bleibt eins übrig, nutzt es die ganze Breite: Bedienung links, Bild rechts. */
+  .wand.diagramme { display: grid; grid-template-columns: 1fr 1fr; gap: 0 44px; }
+  .wand.diagramme > .abschnitt { min-width: 0; padding: 18px 0 14px; }
+  .wand.diagramme > .abschnitt:last-child:nth-child(odd) { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(280px, 32%) minmax(0, 1fr); grid-template-rows: repeat(8, auto) 1fr; gap: 0 36px; align-items: start; }
+  .abschnitt:last-child:nth-child(odd) > * { grid-column: 1; }
+  .abschnitt:last-child:nth-child(odd) > .achse { grid-column: 2; grid-row: 1; margin-top: 0; }
+  .abschnitt:last-child:nth-child(odd) > :is(.dia, .raumplatz) { grid-column: 2; grid-row: 2 / -1; }
+  .abschnitt:last-child:nth-child(odd) > .raumplatz { grid-row: 1 / -1; margin-top: 0; }
+  .abschnitt:last-child:nth-child(odd) > .zeit { justify-content: space-between; }
+  .abschnitt:last-child:nth-child(odd) > .zeit button { padding: 0 2px; font-size: clamp(12.5px, 1.3vw, 15px); }
+  .gross { font-size: 28px; }
+  .zeit { margin: 8px 0 0; padding: 0; }
+  .raumplatz, .raum { height: 440px; min-height: 440px; }
+  .abschnitt:last-child:nth-child(odd) > .raumplatz, .abschnitt:last-child:nth-child(odd) > .raumplatz .raum { height: calc(100vh - 150px); }
+  /* Webcams, Archiv, Ereignis, Einstellungen */
+  .wand.webcams { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 1fr); gap: 0 26px; align-items: start; }
+  .wand.webcams h2 { margin-top: 18px; }
+  .wand.webcams .live { margin-top: 0; }
+  .wand.archiv .liste { display: grid; grid-template-columns: 1fr 1fr; gap: 0 44px; }
+  .wand.ereignis { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 0 40px; align-items: start; }
+  .wand.ereignis .zurueck { min-height: 36px; }
+  .wand.stand { display: block; max-width: 640px; }
+  #raumfenster .heim { bottom: 10px; }
+}
