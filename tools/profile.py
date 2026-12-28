@@ -1,7 +1,7 @@
-"""Liest einmalig die Geländehöhen für den Querschnitt (West nach Ost durch den Vulkan) und schreibt public/profile.js.
+"""Liest einmalig die Geländehöhen: Profil für den Querschnitt (public/profile.js) und Relief für die 3D-Ansicht (public/gelaende/).
 Quelle: NASA GIBS, SRTM-Höhenkarte; die Höhen werden aus den amtlichen Kartenfarben zurückgerechnet.
 Aufruf: python3 tools/profile.py (braucht Pillow)"""
-import io, json, math, pathlib, re, urllib.request
+import base64, io, json, math, pathlib, re, urllib.request
 from PIL import Image
 
 ORTE = {'flegrei': (40.827, 14.139, 12), 'vesuv': (40.821, 14.426, 14), 'etna': (37.751, 14.994, 34), 'stromboli': (38.794, 15.211, 26), 'laach': (50.412, 7.270, 22)}
@@ -18,3 +18,15 @@ for v, (lat, lon, km) in ORTE.items():
     out[v] = {'km': km, 'm': m}
     print(v, 'höchster Punkt', max(m), 'm, Meer', sum(x == 0 for x in m), 'von', N, m[N // 2 - 14:N // 2 + 15])
 pathlib.Path(__file__).parent.parent.joinpath('public/profile.js').write_text('// Erzeugt mit tools/profile.py. Höhen in Metern aus der SRTM-Karte von NASA GIBS.\nexport const PROFIL = ' + json.dumps(out, separators=(',', ':')) + ';\n')
+
+# Relief: Quadrat um den Vulkan, Zeilen von Nord nach Süd, Höhen als Bytes (0 bis höchster Punkt)
+R, K = 161, 3
+for v, (lat, lon, km) in ORTE.items():
+    dy = km / 111.2; dx = dy / math.cos(math.radians(lat))
+    u = f'https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.1.1&SRS=EPSG:4326&BBOX={lon-dx},{lat-dy},{lon+dx},{lat+dy}&WIDTH={R*K}&HEIGHT={R*K}&FORMAT=image/png&LAYERS=SRTM_Color_Index'
+    im = Image.open(io.BytesIO(hole(u))).convert('RGB')
+    g = Image.new('F', im.size); g.putdata([float(farben.get(p, 0)) for p in im.getdata()])
+    g = g.resize((R, R), Image.BOX); h = list(g.getdata()); hoch = max(h)
+    b = base64.b64encode(bytes(0 if x < .5 else max(1, round(x / hoch * 255)) for x in h)).decode()
+    pathlib.Path(__file__).parent.parent.joinpath(f'public/gelaende/{v}.js').write_text(f"// Erzeugt mit tools/profile.py. SRTM-Höhen von NASA GIBS.\nexport default {{ km: {km}, n: {R}, hoch: {round(hoch)}, daten: '{b}' }};\n")
+    print(v, round(hoch), 'm', len(b))

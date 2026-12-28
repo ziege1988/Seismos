@@ -92,6 +92,19 @@ td:last-child, th:last-child { text-align: right; }
 .unterreiter { display: flex; gap: 18px; margin-top: 8px; }
 .unterreiter button { min-height: 40px; color: var(--flieder); font-size: 14px; border-bottom: 1.5px solid transparent; }
 .unterreiter button[aria-pressed=true] { color: var(--creme); font-weight: 600; border-color: var(--flieder); }
+.glutwahl { margin-left: auto; display: flex; align-items: center; gap: 7px; }
+.glutwahl i { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid #f09a63; }
+.unterreiter .glutwahl[aria-pressed] { border-color: transparent; font-weight: 400; }
+.glutwahl[aria-pressed=true] i { background: #e8703a; }
+.raumplatz { min-height: 370px; margin: 10px -8px 0; }
+.raum { position: relative; height: 370px; overflow: hidden; border-radius: 14px; background: radial-gradient(90% 70% at 50% 35%, #1d2350, #0d1229); }
+.raum canvas { display: block; width: 100%; height: 100%; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: grab; }
+.schild { position: absolute; left: 0; top: 0; pointer-events: none; white-space: nowrap; color: var(--flieder); font-size: 11.5px; line-height: 1; text-shadow: 0 0 3px #0d1229, 0 0 3px #0d1229, 0 0 5px #0d1229; }
+.schild.name { color: var(--creme); font-size: 13px; font-weight: 600; }
+.schild.spitze { color: #efb47c; font-size: 14px; font-weight: 600; margin-left: 25px; }
+.schild.glut { color: #ffc9a3; margin-top: 12px; }
+.schild.tiefe { font-family: "DM Mono", monospace; font-size: 10.5px; }
+.heim { position: absolute; right: 6px; top: 4px; min-height: 40px; padding: 0 10px; color: var(--flieder); font-size: 13px; }
 .bebenkarte { margin: 10px 0 0; border-radius: 14px; overflow: hidden; background: #0d1229; }
 .kacheln, .ton { position: absolute; inset: 0; }
 .kacheln { filter: grayscale(1) invert(1) brightness(.85) contrast(.9); }

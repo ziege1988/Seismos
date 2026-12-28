@@ -1,15 +1,19 @@
 // Querschnitt von West nach Ost: oben die Landschaft, darunter die Beben in ihrer Tiefe.
 import { el, lang, schritt } from '/chart.js';
 import { PROFIL } from '/profile.js';
+import { MAGMA, magmaTiefe } from '/magma.js';
 const de = (n, d = 1) => n.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
 const W = 440, H = 330, L = 28, R = 10, B = 30, MEER = 76; // MEER = Höhe des Meeresspiegels im Bild
 
 /** @param o {vulkan, punkte:[{t,v,lat,lon,tiefe}], ort:{lat,lon,name}, km: kleinste Breite} */
-export function querschnitt({ vulkan, punkte, ort, km }) {
+export function querschnitt({ vulkan, punkte, ort, km, magma }) {
   const { km: halb, m } = PROFIL[vulkan], grad = 111.2 * Math.cos(ort.lat * Math.PI / 180);
   const P = punkte.filter(p => p.lon != null && p.tiefe != null).map(p => ({ p, x: (p.lon - ort.lon) * grad, z: Math.max(0, p.tiefe) }));
   const weit = P.map(q => Math.abs(q.x)).sort((a, b) => a - b), rand = Math.min(halb, Math.max(km / 2, (weit[Math.ceil(weit.length * .95) - 1] || 0) * 1.12));
-  const drin = P.filter(q => Math.abs(q.x) <= rand), roh = Math.max(1, ...drin.map(q => q.z)), s = schritt(roh), unten = Math.ceil(roh / s - 1e-9) * s;
+  let drin = P.filter(q => Math.abs(q.x) <= rand); const mt = magma ? magmaTiefe(vulkan) : 0, ausserhalb = P.length - drin.length, alleN = drin.length;
+  // Beben weit unter dem Vulkan würden den Magmaspeicher unsichtbar klein machen.
+  const nah = magma && Math.max(0, ...drin.map(q => q.z)) > 6 * mt; if (nah) drin = drin.filter(q => q.z <= mt);
+  const roh = Math.max(1, mt, ...drin.map(q => q.z)), s = schritt(roh), unten = Math.ceil(roh / s - 1e-9) * s;
   const X = x => L + (x + rand) / (2 * rand) * (W - L - R), Y = z => MEER + z / unten * (H - B - MEER);
   // Landschaft im selben Maßstab wie die Tiefe, solange sie dabei erkennbar bleibt und ins Bild passt.
   const land = m.map((h, i) => [(i / (m.length - 1) * 2 - 1) * halb, h / 1000]).filter(([x]) => Math.abs(x) <= rand + 2 * halb / m.length), hoch = Math.max(...land.map(l => l[1]));
@@ -24,8 +28,12 @@ export function querschnitt({ vulkan, punkte, ort, km }) {
   bild.append(el('rect', { x: L, y: MEER, width: W - L - R, height: H - B - MEER, fill: `url(#${id}b)` }));
   const linie = land.map(([x, h], i) => `${i ? 'L' : 'M'}${X(x).toFixed(1)} ${YL(h).toFixed(1)}`).join('');
   bild.append(el('path', { d: `${linie}L${X(land.at(-1)[0])} ${MEER + .5}L${X(land[0][0])} ${MEER + .5}Z`, fill: `url(#${id}l)` }));
+  if (magma) {
+    defs.append(verlauf('m', [[0, '#ff7a3c', .55], [.7, '#d9552c', .34], [1, '#d9552c', .1]]));
+    for (const t of MAGMA[vulkan].teile) bild.append(el('ellipse', { cx: X(0), cy: Y((t.von + t.bis) / 2), rx: X(t.r) - X(0), ry: Y(t.bis / 2) - Y(t.von / 2), fill: `url(#${id}m)`, stroke: '#f09a63', 'stroke-width': 1, 'stroke-opacity': .8, 'stroke-dasharray': '4 4' }));
+  }
   const text = (x, y, t, a = {}) => el('text', { x, y, fill: '#b4bbdc', 'font-size': 11.5, 'font-family': 'DM Sans', 'text-anchor': 'middle', ...a }, t), saum = { 'paint-order': 'stroke', stroke: '#15183a', 'stroke-width': 3.5, 'stroke-linejoin': 'round' };
-  for (let z = s; z <= unten + 1e-9; z += s) svg.append(el('line', { x1: L, x2: W - R, y1: Y(z), y2: Y(z), stroke: '#8f9cd4', 'stroke-opacity': .16, 'stroke-width': .8 }), text(L - 8, Y(z) + 4, de(z, s % 1 ? 1 : 0), { 'text-anchor': 'end', 'font-size': 12.5 }));
+  for (let z = s; z <= unten + 1e-9; z += s) svg.append(el('line', { x1: L, x2: W - R, y1: Y(z), y2: Y(z), stroke: '#8f9cd4', 'stroke-opacity': .16, 'stroke-width': .8 }), text(L - 8, Y(z) + 4, de(z, z % 1 ? 1 : 0), { 'text-anchor': 'end', 'font-size': 12.5 }));
   svg.append(text(L - 8, MEER + 4, '0', { 'text-anchor': 'end', 'font-size': 12.5 }));
   // Erdoberfläche: Land als helle Kante, Meer als blauer Streifen
   bild.append(el('path', { d: linie, fill: 'none', stroke: '#f0c9a0', 'stroke-width': 1.4, 'stroke-linejoin': 'round' }));
@@ -54,6 +62,8 @@ export function querschnitt({ vulkan, punkte, ort, km }) {
     svg.append(el('circle', { cx: x, cy: y, r: 19, fill: `url(#${id}g)` }), el('circle', { cx: x, cy: y, r: 4, fill: '#f0c78c', stroke: '#1c1a33', 'stroke-width': 1.1 }), text(x + (r ? 9 : -9), y + 5, de(top.p.v), { fill: '#efb47c', 'font-size': 15, 'font-weight': 600, 'text-anchor': r ? 'start' : 'end', ...saum }));
   }
 
+  if (magma) { const t = MAGMA[vulkan].teile.at(-1); svg.append(text(X(0), X(t.r) - X(0) < 60 ? Y(t.bis) + 15 : Y((t.von + t.bis) / 2) + 4, 'Magma, geschätzt', { fill: '#ffc9a3', ...saum })); }
+
   const box = document.createElement('div'), tip = document.createElement('div'), ring = el('circle', { r: 8, fill: 'none', stroke: '#fdf6ec', 'stroke-width': 1.4, visibility: 'hidden' });
   box.className = 'dia'; tip.className = 'tipp'; tip.hidden = true; svg.append(ring); box.append(svg, tip);
   const zeige = e => {
@@ -65,5 +75,5 @@ export function querschnitt({ vulkan, punkte, ort, km }) {
     tip.style.left = Math.max(0, Math.min(r.width - tip.offsetWidth, X(b.x) / W * r.width - tip.offsetWidth / 2)) + 'px'; tip.style.top = Y(b.z) / H * r.height - tip.offsetHeight - 16 + 'px';
   };
   svg.addEventListener('pointerdown', zeige); svg.addEventListener('pointermove', zeige); svg.addEventListener('pointerleave', () => { tip.hidden = true; ring.setAttribute('visibility', 'hidden'); });
-  return { box, ausserhalb: P.length - drin.length, ohneOrt: punkte.length - P.length, massstab: Math.abs(f / echt - 1) < .1 };
+  return { box, ausserhalb, tiefer: nah ? alleN - drin.length : 0, ohneOrt: punkte.length - P.length, massstab: Math.abs(f / echt - 1) < .1 };
 }
