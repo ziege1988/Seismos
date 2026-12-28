@@ -81,21 +81,39 @@ function netz(p, ix) {
   for (const d of ix) { const [a, b, c] = d.map(i => p[i]), u = b.map((x, i) => x - a[i]), v = c.map((x, i) => x - a[i]), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n); if (l < 1e-9) continue; const f = { e: [a, b, c], n, l }; fl.push(f); for (const q of f.e) { const k = key(q); an.has(k) ? an.get(k).push(f) : an.set(k, [f]); } }
   return new Float32Array(fl.flatMap(f => f.e.flatMap(q => { const s = [0, 0, 0]; for (const g of an.get(key(q))) if ((g.n[0] * f.n[0] + g.n[1] * f.n[1] + g.n[2] * f.n[2]) / (g.l * f.l) > .5) for (let i = 0; i < 3; i++) s[i] += g.n[i]; const l = Math.hypot(...s) || 1; return [q[0], q[1], q[2], s[0] / l, s[1] / l, s[2] / l, q[3] || 0]; })));
 }
-/** Stadt als Gruppe flacher Häuser mit unregelmäßigem Grundriss. Symbol, kein Stadtplan: Nur Ort und Größe (nach Einwohnern) stimmen. boden(x, y) = Höhe im Bildmaß oder null über Wasser. */
+/** Miniaturstadt: Häuserblöcke an Straßen, im Kern dichter und höher, am Rand lockerer. Symbol, kein Stadtplan: Nur Ort und Größe (nach Einwohnern) stimmen. boden(x, y) = Höhe im Bildmaß oder null über Wasser. */
 function stadt(x0, y0, einwohner, boden) {
-  const weit = .032 + .00009 * Math.sqrt(einwohner), n = Math.max(3, Math.round((weit / .0185) ** 2)), p = [], ix = []; let g = Math.round(Math.abs(x0 * 7919 + y0 * 104729) * 1000) % 2147483647 || 1;
+  const weit = .034 + .000085 * Math.sqrt(einwohner), gross = Math.min(1, Math.sqrt(einwohner / 9e5)), Z = .0088, n = Math.ceil(weit * 1.25 / Z), o = []; let g = Math.round(Math.abs(x0 * 7919 + y0 * 104729) * 1000) % 2147483647 || 1;
   const z = () => (g = g * 48271 % 2147483647) / 2147483647; // fester Zufall, damit die Stadt immer gleich aussieht
-  for (let i = 0; i < n; i++) {
-    const a = i * 2.39996 + z() * .7, e = weit * Math.sqrt((i + .3) / n) * (.85 + z() * .3), x = x0 + e * Math.cos(a), y = y0 + e * Math.sin(a), u = boden(x, y), ecken = 4 + (z() * 3 | 0), dreh = z() * 6.28, gr = .0105 + z() * .007, lang = .65 + z() * .5, h = .009 + z() * .009 + (1 - e / weit) * .006, ton = .75 + z() * .25, s = p.length;
-    if (u == null) continue;
-    const ring = Array.from({ length: ecken }, (_, k) => { const w = (k + z() * .35) / ecken * 6.283, q = gr * (.8 + z() * .4), c = q * Math.cos(w), d = q * Math.sin(w) * lang; return [x + c * Math.cos(dreh) - d * Math.sin(dreh), y + c * Math.sin(dreh) + d * Math.cos(dreh)]; });
-    for (const [c, d] of ring) p.push([c, d, u - .006, ton]); for (const [c, d] of ring) p.push([c, d, u + h, ton]);
-    for (let k = 0; k < ecken; k++) { const j = (k + 1) % ecken; ix.push([s + k, s + j, s + ecken + j], [s + k, s + ecken + j, s + ecken + k]); if (k > 1) ix.push([s + ecken, s + ecken + k - 1, s + ecken + k]); }
+  const dreh = z() * 1.57, co = Math.cos(dreh), si = Math.sin(dreh), f1 = z() * 6, f2 = z() * 6, ort = (u, v) => [x0 + u * co - v * si, y0 + u * si + v * co];
+  const rand = w => weit * (.86 + .16 * Math.sin(w * 2 + f1) + .12 * Math.sin(w * 3 + f2)), biegung = v => .25 * weit * Math.sin(v / weit * 1.4 + f1) * .3;
+  const flaeche = (ton, art, ...e) => { const [a, b, c] = e, u = b.map((q, i) => q - a[i]), v = c.map((q, i) => q - a[i]), m = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...m) || 1; for (let i = 2; i < e.length; i++) for (const q of [e[0], e[i - 1], e[i]]) o.push(...q, m[0] / l, m[1] / l, m[2] / l, ton + art); };
+  // Haus mit Rechteck-Grundriss; dach > 0 = Giebeldach. art im Shader: 0 Wand, 2 Dach, 4 Straße
+  const haus = (u, v, b, t, h, dach, ton) => {
+    const m = boden(...ort(u, v)); if (m == null) return; const e = [[-b, -t], [b, -t], [b, t], [-b, t]].map(([p, q]) => ort(u + p, v + q)), un = e.map(q => [...q, m - .004]), ob = e.map(q => [...q, m + h]);
+    for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; flaeche(ton, 0, un[i], un[j], ob[j], ob[i]); }
+    if (!dach) return flaeche(ton, 0, ...ob);
+    const l = [...ort(u - b, v), m + h + dach], k = [...ort(u + b, v), m + h + dach]; flaeche(ton, 2, ob[0], ob[1], k, l); flaeche(ton, 2, ob[2], ob[3], l, k); flaeche(ton, 0, ob[1], ob[2], k); flaeche(ton, 0, ob[3], ob[0], l);
+  };
+  const haeuser = [];
+  for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
+    const v = j * Z, u = i * Z + biegung(v), d = Math.hypot(u, v), k = d / rand(Math.atan2(v, u)); if (k > 1) continue;
+    const e = [[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]].map(([p, q]) => { const [x, y] = ort((i + p) * Z + biegung((j + q) * Z), (j + q) * Z), m = boden(x, y); return m == null ? null : [x, y, m + .0016]; });
+    if (e.every(Boolean)) flaeche(.35 + .42 * Math.min(1, (1 - k) * 3), 4, ...e); // Straßen und Plätze zwischen den Häusern
+    const strasse = i % 4 === 0 && n > 5 || j % 5 === 0 && n > 5, zufall = z(), ton = .78 + z() * .22, bb = z(), tt = z(), hh = z(), quer = z() < .5; if (strasse || !i && !j || zufall > 1.12 - k * .62) continue;
+    const kern = Math.max(0, 1 - k * 1.25), b = Z * (.33 + bb * .13), t = Z * (.27 + tt * .13), h = .0032 + hh * .0028 + kern * (.003 + gross * .012 * (.4 + hh)), flach = hh < .18 + gross * .45;
+    haeuser.push([k, () => haus(u + (bb - .5) * .001, v + (tt - .5) * .001, quer ? b : t, quer ? t : b, h, flach ? 0 : .0026, ton)]);
   }
-  return { d: netz(p, ix), weit };
+  for (const q of haeuser) q[1]();
+  // Kirche in der Mitte: Schiff mit Giebel und Turm mit Spitze
+  const kh = .008 + gross * .006; haus(.0035, 0, .0062, .0034, kh * .8, .004, .96); haus(-.0045, 0, .0021, .0021, kh * 1.9, 0, 1);
+  const m = boden(...ort(-.0045, 0)); if (m != null) { const e = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([p, q]) => [...ort(-.0045 + p * .0025, q * .0025), m + kh * 1.9]), sp = [...ort(-.0045, 0), m + kh * 1.9 + .009]; for (let i = 0; i < 4; i++) flaeche(.8, 2, e[i], e[(i + 1) % 4], sp); }
+  return { d: new Float32Array(o), weit };
 }
 const HAUS = [`attribute vec3 p, n; attribute float k; uniform mat4 m; varying vec3 vn; varying float t; void main(){ gl_Position=m*vec4(p,1.); vn=n; t=k; }`,
-`precision mediump float; varying vec3 vn; varying float t; void main(){ vec3 n=normalize(vn); float l=.42+.62*max(0.,dot(n,normalize(vec3(-.55,.45,.7)))); gl_FragColor=vec4(vec3(.93,.94,.97)*t*l,1.); }`];
+`precision mediump float; varying vec3 vn; varying float t; void main(){ vec3 n=normalize(vn); float l=.5+.6*max(0.,dot(n,normalize(vec3(-.55,.45,.7)))), a=t>3.5?t-4.:t>1.5?t-2.:t; // Licht wie beim Gelände
+ if(t>3.5){ float o=.8*(a*2.-.6); gl_FragColor=vec4(vec3(.47,.46,.40)*l*o,o); return; } // Stadtfläche durchscheinend, zum Rand hin auslaufend
+ vec3 c=t>1.5?vec3(.62,.53,.47):vec3(.86,.84,.78); gl_FragColor=vec4(c*a*mix(.3,1.,l),1.); }`];
 const LIN = [`attribute vec3 p; uniform mat4 m; void main(){ gl_Position=m*vec4(p,1.); }`, `precision mediump float; uniform vec4 f; void main(){ gl_FragColor=vec4(f.rgb*f.a,f.a); }`];
 
 /** @param o {vulkan, punkte, ort:{lat,lon,name}, km, magma:boolean} */
