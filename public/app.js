@@ -1,7 +1,7 @@
-import { diagramm, funke, uhr, tag, lang } from '/chart.js';
+import { el, diagramm, funke, uhr, tag, lang } from '/chart.js';
 import { karte, tageswert } from '/so2.js';
 
-const TAG = 864e5, app = document.getElementById('app'), leiste = document.getElementById('leiste');
+const TAG = 864e5, app = document.getElementById('app'); let angemeldet = true;
 const V = {
   flegrei: { name: 'Campi Flegrei', ort: 'bei Neapel', dia: ['beben', 'hebung'], h: 24, p: [.82, .3] },
   vesuv: { name: 'Vesuv', ort: 'bei Neapel', dia: ['beben'], h: 168, p: [.78, .36] },
@@ -25,7 +25,11 @@ async function api(p, post) {
 }
 const zahl = (n, d = 1) => n.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
 const heute = () => new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Rome', day: 'numeric', month: 'long', year: 'numeric' }).format(Date.now());
-const kopf = () => h('header', { class: 'kopf' }, h('a', { href: '#/' }, h('img', { src: '/logo.svg', alt: 'Seismos, zur Startseite', width: 128, height: 34 })), h('time', { class: 'mono' }, heute()));
+const zahnrad = () => {
+  const z = Array.from({ length: 32 }, (_, i) => { const w = (i - .5) / 32 * 2 * Math.PI, r = i % 4 < 2 ? 10 : 7.4; return `${(12 + r * Math.sin(w)).toFixed(2)} ${(12 - r * Math.cos(w)).toFixed(2)}`; }).join('L');
+  const s = el('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5, 'stroke-linejoin': 'round', 'aria-hidden': 'true' }); s.append(el('path', { d: `M${z}Z` }), el('circle', { cx: 12, cy: 12, r: 3.2 })); return s;
+};
+const kopf = () => h('header', { class: 'kopf' }, h('a', { href: '#/' }, h('img', { src: '/logo.svg', alt: 'Seismos, zur Startseite', width: 128, height: 34 })), h('time', { class: 'mono' }, heute()), h('a', { class: 'zahnrad', href: '#/einstellungen', 'aria-label': 'Einstellungen' }, zahnrad()));
 const kameraUrl = (cam, t) => { const d = new Date(Math.floor(t / 18e4) * 18e4), i = d.toISOString(), n = (d.getUTCHours() * 60 + d.getUTCMinutes()) / 3; return `https://www.ct.ingv.it/dati/webcams/${cam}/${i.slice(0, 10).replaceAll('-', '')}/${i.slice(11, 13)}00/${cam}${String(n).padStart(4, '0')}.jpg`; };
 
 // Höhenlinien im Hintergrund, je Vulkan mit eigenem Zentrum
@@ -46,12 +50,11 @@ let lauf = 0, aufraeumen = [];
 async function zeige() {
   const nr = ++lauf; aufraeumen.forEach(f => f()); aufraeumen = [];
   const w = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent), v = Object.hasOwn(V, w[0]) ? w[0] : null;
-  leiste.hidden = false;
-  leiste.querySelectorAll('a').forEach((a, i) => { if (i === (w[0] === 'push' ? 1 : 0)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  angemeldet = true;
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
   linien(v ? V[v].p : [.84, .24]);
   try {
-    const s = v ? await vulkan(v, w[1] === 'archiv' || w[1] === 'webcams' && V[v].cam ? w[1] : 'diagramme') : w[0] === 'archiv' && w[1] ? await ereignis(w[1]) : w[0] === 'push' ? await push() : await start();
+    const s = v ? await vulkan(v, w[1] === 'archiv' || w[1] === 'webcams' && V[v].cam ? w[1] : 'diagramme') : w[0] === 'archiv' && w[1] ? await ereignis(w[1]) : w[0] === 'einstellungen' || w[0] === 'push' ? await einstellungen() : await start();
     if (nr !== lauf) return;
     app.replaceChildren(...s); scrollTo(0, 0);
     app.querySelector('.reiter [aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
@@ -63,7 +66,7 @@ async function zeige() {
 }
 
 function anmelden() {
-  leiste.hidden = true;
+  angemeldet = false;
   const f = h('p', { class: 'fehler', role: 'alert' }), i = h('input', { type: 'password', autocomplete: 'current-password', id: 'code', required: true });
   app.replaceChildren(h('form', { class: 'anmelden', onsubmit: async e => { e.preventDefault(); try { await api('login', { code: i.value }); zeige(); } catch (x) { f.textContent = x.message; } } },
     h('img', { src: '/logo.svg', alt: 'Seismos' }), h('label', { for: 'code' }, 'Zugangscode'), i, h('button', { class: 'knopf' }, 'Öffnen'), f));
@@ -79,7 +82,7 @@ async function start() {
     h('div', { class: 'wert' }, h('b', {}, k.haupt === 'tremor' ? 'Tremor: ' + k.titel : k.titel), h('em', {}, k.unter)),
     funke({ ...k, flaeche: k.haupt === 'tremor', max: k.haupt === 'beben' ? 3 : 0 }),
     h('div', { class: 'stufe s' + k.stufe }, h('i'), STUFE[k.stufe])))),
-  h('section', { class: 'warnungen' }, h('h2', { class: 'gross' }, 'Warnmeldungen'),
+  h('section', { class: 'warnungen' }, h('h2', {}, 'Warnmeldungen'),
     d.filter(k => k.warnungen.length).sort((a, b) => b.stufe - a.stufe).map(k => h('article', { class: 'warnung w' + k.stufe }, h('h3', {}, h('a', { href: '#/' + k.id }, k.name)),
       k.warnungen.map(w => h('button', { class: 'meldung s' + w.stufe, 'aria-haspopup': 'dialog', onclick: () => warnfenster(k, w) }, h('i'), h('b', {}, w.titel))))),
     ruhig.length ? h('p', { class: 'ruhig' }, `${ruhig.join(' und ')}: keine Warnmeldungen.`) : ''),
@@ -204,7 +207,7 @@ async function archiv(v) {
 async function ereignis(id) {
   const e = await api('archiv/' + encodeURIComponent(id)); if (e.fehler) throw new Error('Dieses Ereignis gibt es nicht mehr.');
   const kat = e.kind === 'tremor' || e.kind === 'vona' ? 'tremor' : 'beben', d = await api(`v/${e.vulkan}/${kat}?h=12&bis=${e.t + 6 * 36e5}`), a = d.analyse, max = Math.max(...d.punkte.map(p => p.v));
-  const out = [kopf(), h('a', { class: 'zurueck', href: `#/${e.vulkan}/archiv` }, `‹ Archiv ${V[e.vulkan].name}`), h('div', { class: 'kicker' }, `${V[e.vulkan].name} · ${V[e.vulkan].ort}`), h('h1', { style: 'font-size:clamp(34px,10vw,54px)' }, e.title, h('em', {}, lang(e.t) + ' Uhr')), h('p', { class: 'neben' }, e.text)];
+  const out = [kopf(), h('a', { class: 'zurueck', href: `#/${e.vulkan}/archiv` }, `‹ Archiv ${V[e.vulkan].name}`), h('div', { class: 'kicker' }, `${V[e.vulkan].name} · ${V[e.vulkan].ort}`), h('h1', { style: 'font-size:clamp(26px,7.4vw,38px)' }, e.title, h('em', {}, lang(e.t) + ' Uhr')), h('p', { class: 'neben' }, e.text)];
   if (e.bilder.length) {
     const im = h('img', { alt: 'Zeitraffer der Wärmekamera' }), sl = h('input', { type: 'range', min: 0, max: e.bilder.length - 1, value: 0, 'aria-label': 'Bild im Zeitraffer' }), cap = h('p', { class: 'quelle' }); let i = 0, spielt = true;
     const vor = e.bilder.map(t => Object.assign(new Image(), { src: `/api/bild/ereignis/${encodeURIComponent(id)}/${t}` }));
@@ -215,7 +218,7 @@ async function ereignis(id) {
   return out;
 }
 
-async function push() {
+async function einstellungen() {
   const s = await api('stand'), installiert = matchMedia('(display-mode: standalone)').matches || navigator.standalone, kann = 'serviceWorker' in navigator && 'PushManager' in window;
   const st = h('p', { role: 'status', class: 'neben' }), reg = kann && await navigator.serviceWorker.ready, abo = reg && await reg.pushManager.getSubscription();
   const wahl = JSON.parse(localStorage.getItem('vulkane') || 'null') || Object.keys(V);
@@ -231,7 +234,7 @@ async function push() {
   };
   const test = async () => { const a = await reg.pushManager.getSubscription(); const r = a ? await api('push/test', { endpoint: a.endpoint }) : { fehler: 'Push ist noch nicht aktiv.' }; st.textContent = r.ok ? 'Testnachricht ist unterwegs.' : r.fehler; };
   const aus = async () => { const a = await reg.pushManager.getSubscription(); if (a) { await api('push/aus', { endpoint: a.endpoint }); await a.unsubscribe(); } st.textContent = 'Push ist aus.'; };
-  return [kopf(), h('h1', { style: 'margin:20px 0 10px' }, 'Push'), h('p', {}, 'Du bekommst eine Nachricht bei Beben ab Magnitude 3 (Vesuv ab 2,5), bei Bebenschwärmen, stark erhöhtem Tremor und neuen Flugwarnungen des INGV.'),
+  return [kopf(), h('a', { class: 'zurueck', href: '#/' }, '‹ Alle Vulkane'), h('h1', {}, 'Einstellungen'), h('h2', {}, 'Push'), h('p', {}, 'Du bekommst eine Nachricht bei Beben ab Magnitude 3 (Vesuv ab 2,5), bei Bebenschwärmen, stark erhöhtem Tremor und neuen Flugwarnungen des INGV.'),
     !kann || !installiert && /iPhone|iPad/.test(navigator.userAgent) ? h('p', { class: 'kern' }, 'Öffne in Safari das Teilen-Menü und wähle „Zum Home-Bildschirm“. Starte Seismos danach von dort, dann kannst du Push einschalten.')
       : !s.vapid ? h('p', { class: 'kern' }, 'Push ist auf dem Server noch nicht eingerichtet.') : [felder, h('button', { class: 'knopf', onclick: an }, abo ? 'Auswahl speichern' : 'Push einschalten'), h('button', { class: 'knopf zwei', onclick: test }, 'Testnachricht senden'), abo && h('button', { class: 'knopf zwei', onclick: aus }, 'Push ausschalten')], st,
     h('h2', {}, 'Datenstand'), s.jobs.length ? h('table', {}, s.jobs.sort((a, b) => a.name.localeCompare(b.name)).map(j => h('tr', {}, h('td', {}, NAME(j.name)), h('td', {}, (j.ok ? '' : 'Störung · ') + lang(j.t))))) : h('p', {}, 'Noch kein automatischer Abruf gelaufen.')].flat();
@@ -241,6 +244,6 @@ const NAME = n => { const [a, b] = n.split('-'); return ({ beben: 'Beben', tremo
 document.querySelectorAll('dialog').forEach(d => d.addEventListener('click', e => { if (e.target === d) d.close(); }));
 addEventListener('hashchange', zeige);
 let zuletzt = Date.now();
-document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - zuletzt > 5 * 6e4 && !leiste.hidden) zeige(); zuletzt = Date.now(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - zuletzt > 5 * 6e4 && angemeldet) zeige(); zuletzt = Date.now(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 zeige();
