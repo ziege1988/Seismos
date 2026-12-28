@@ -11,9 +11,9 @@ export function querschnitt({ vulkan, punkte, ort, km, magma, form }) {
   const P = punkte.filter(p => p.lon != null && p.tiefe != null).map(p => ({ p, x: (p.lon - ort.lon) * grad, z: Math.max(0, p.tiefe) }));
   const weit = P.map(q => Math.abs(q.x)).sort((a, b) => a - b), rand = Math.min(halb, Math.max(km / 2, magma ? magmaBreite(vulkan) : 0, (weit[Math.ceil(weit.length * .95) - 1] || 0) * 1.12));
   let drin = P.filter(q => Math.abs(q.x) <= rand); const mt = magma ? magmaTiefe(vulkan) : 0, ausserhalb = P.length - drin.length, alleN = drin.length;
-  // Beben weit unter dem Vulkan würden den Magmaspeicher unsichtbar klein machen.
-  const nah = magma && Math.max(0, ...drin.map(q => q.z)) > 6 * mt; if (nah) drin = drin.filter(q => q.z <= mt);
-  const roh = Math.max(1, mt, ...drin.map(q => q.z)), s = schritt(roh), unten = Math.ceil(roh / s - 1e-9) * s;
+  // Mit Magma endet die Zeichnung am Erdmantel, tiefere Beben zeigt die Ansicht ohne Magma.
+  const nah = magma; if (nah) drin = drin.filter(q => q.z <= mt);
+  const roh = Math.max(1, mt, ...drin.map(q => q.z)), s = schritt(roh), unten = mt || Math.ceil(roh / s - 1e-9) * s;
   const X = x => L + (x + rand) / (2 * rand) * (W - L - R), Y = z => MEER + z / unten * (H - B - MEER);
   // Landschaft im selben Maßstab wie die Tiefe, solange sie dabei erkennbar bleibt und ins Bild passt.
   const land = m.map((h, i) => [(i / (m.length - 1) * 2 - 1) * halb, h / 1000]).filter(([x]) => Math.abs(x) <= rand + 2 * halb / m.length), hoch = Math.max(...land.map(l => l[1]));
@@ -33,12 +33,15 @@ export function querschnitt({ vulkan, punkte, ort, km, magma, form }) {
   const linie = land.map(([x, h], i) => `${i ? 'L' : 'M'}${X(x).toFixed(1)} ${YL(h).toFixed(1)}`).join('');
   bild.append(el('path', { d: `${linie}L${X(land.at(-1)[0])} ${MEER + .5}L${X(land[0][0])} ${MEER + .5}Z`, fill: `url(#${id}l)` }));
   if (magma) {
+    const M = MAGMA[vulkan], ym = Y(M.moho); defs.append(verlauf('e', [[0, '#c2502a', 1], [1, '#6e2219', 1]], senk));
+    bild.append(el('rect', { x: L, y: ym, width: W - L - R, height: H - B - ym, fill: `url(#${id}e)` }), el('line', { x1: L, x2: W - R, y1: ym, y2: ym, stroke: '#ff9a5c', 'stroke-width': 1.2 }));
+    for (const [a, b] of schlote(vulkan).filter(w => w[2])) bild.append(el('line', { x1: X(0), x2: X(0), y1: Y(a), y2: Y(b), stroke: '#ff8a4a', 'stroke-width': 2.2, 'stroke-dasharray': '5 5' }));
     // Weicher Rand und heller Kern: Die Übergänge sind auch in Wirklichkeit fließend
     defs.append(verlauf('m', [[0, '#ffe08a', 1], [.35, '#ffb13d', .95], [.7, '#f5641e', .8], [1, '#d8431a', 0]], { cx: '50%', cy: '50%', r: '50%' }, 1));
     const weich = el('filter', { id: id + 'w', x: '-30%', y: '-30%', width: '160%', height: '160%' }), hof = el('filter', { id: id + 'h', x: '-60%', y: '-60%', width: '220%', height: '220%' }); weich.append(el('feGaussianBlur', { stdDeviation: .8 })); hof.append(el('feGaussianBlur', { stdDeviation: 7 })); defs.append(weich, hof);
     const linse = t => { const m = (t.von + t.bis) / 2, d = (t.bis - t.von) / 2, o = [], u = []; for (let i = -30; i <= 30; i++) { const r = i / 30, x = X(t.r * r * saumform(r < 0 ? Math.PI : 0)), w = 1 + .1 * Math.sin(r * 9 + 1) + .07 * Math.sin(r * 17); o.push(`${x.toFixed(1)} ${Y(m - d * dicke(r) * w).toFixed(1)}`); u.unshift(`${x.toFixed(1)} ${Y(m + d * dicke(r) * w).toFixed(1)}`); } return `M${o.join('L')}L${u.join('L')}Z`; };
     const gang = ([a, b]) => { const l = [], r = [], y0 = Y(Math.min(a, unten * 1.02)), y1 = b == null ? YL(land.reduce((x, q) => (Math.abs(q[0]) < Math.abs(x[0]) ? q : x))[1]) : Y(b), offen = b == null; for (let i = 0; i <= 26; i++) { const f = i / 26, y = y0 + (y1 - y0) * f, x = X(0) + windung(y / 22) * 5 * Math.sin(f * Math.PI), w = offen ? 3 - f * 1.2 : 3.2 * (b > .01 && !MAGMA[vulkan].teile.some(t => b >= t.von) ? 1 - f * .9 : 1); l.push(`${(x - w).toFixed(1)} ${y.toFixed(1)}`); r.unshift(`${(x + w).toFixed(1)} ${y.toFixed(1)}`); } return `M${l.join('L')}L${r.join('L')}Z`; };
-    const koerper = [...schlote(vulkan, unten * 1.02).map(w => ({ d: gang(w) })), ...MAGMA[vulkan].teile.map(t => ({ d: linse(t) }))];
+    const koerper = [...schlote(vulkan).filter(w => !w[2]).map(w => ({ d: gang(w) })), ...MAGMA[vulkan].teile.map(t => ({ d: linse(t) }))];
     if (form) koerper.unshift({ d: form.umriss.map(([x, z], i) => `${i ? 'L' : 'M'}${X(x).toFixed(1)} ${Y(z).toFixed(1)}`).join('') + 'Z' });
     for (const a of koerper) bild.append(el('path', { ...a, fill: '#ff5a1c', 'fill-opacity': .55, filter: `url(#${id}h)` }));
     for (const a of koerper) bild.append(el('path', { ...a, fill: '#d8431a', stroke: '#ff6a24', 'stroke-width': 1.6, filter: `url(#${id}w)` }));
@@ -76,8 +79,8 @@ export function querschnitt({ vulkan, punkte, ort, km, magma, form }) {
   }
 
   if (magma) {
-    if (MAGMA[vulkan].tiefer) svg.append(text(X(0) + 12, H - B - 7, '↑ Nachschub aus dem Erdmantel', { fill: '#e8c3a6', 'font-size': 10.5, 'text-anchor': 'start', ...saum }));
     const M = MAGMA[vulkan], t = M.teile.at(-1), name = M.name || 'Magma, geschätzt', stil = { fill: '#ffd9b8', ...saum };
+    svg.append(text((L + W - R) / 2, (Y(M.moho) + H - B) / 2 + 4, `Erdmantel, ab etwa ${M.moho} km`, stil)); if (M.ohneForm) svg.append(text(X(0), Y(M.ohneForm.ab + 5), M.ohneForm.name, stil));
     if (form) svg.append(text(Math.max(L + 58, X(M.mess.mitte[0])), M.mess.oben ? Y(M.mess.oben) - 7 : Math.min(H - B - 6, Y(M.mess.bis) + 14), name, stil)); else for (const q of M.teile.filter(q => q.name).length ? M.teile.filter(q => q.name) : t ? [t] : []) { const breit = X(q.r) - X(0); svg.append(text(X(0), breit < 60 ? Y(q.bis) + 15 : Y((q.von + q.bis) / 2) + 4, q.name || name, stil)); }
   }
 

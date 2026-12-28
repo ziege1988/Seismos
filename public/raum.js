@@ -38,6 +38,7 @@ float w(vec3 p){ return r(p)*.55+r(p*2.1+7.)*.3+r(p*4.3+3.)*.15; }
 void main(){ vec3 q=vp*4.5+40.; float a=w(q), b=w(q*1.3+a*1.8+11.), glut=pow(1.-abs(2.*b-1.),7.)*smoothstep(.35,.7,a); // helle Adern in dunkler Kruste, reine Oberfläche ohne Messwert
  vec3 n=normalize(vn+(vec3(r(q*2.4),r(q*2.4+19.),r(q*2.4+37.))-.5)*.45); float d=max(0.,dot(n,licht)), v=max(0.,dot(normalize(vn),auge));
  vec3 c=mix(vec3(.30,.07,.06),vec3(.74,.23,.09),a*1.1)*(.32+.95*d); c+=mix(vec3(.95,.28,.05),vec3(1.,.78,.36),glut)*glut*(.25+.35*v); c+=vec3(1.,.42,.08)*(1.-kern)*.10; c=mix(c,vec3(1.,.66,.20)*(.8+.35*a),kern*(.45+.45*b)); c+=vec3(1.,.4,.1)*pow(1.-v,3.)*.3;
+ if(kern<-.5){ gl_FragColor=vec4(mix(vec3(.40,.12,.08),vec3(.66,.25,.12),a)*(.6+.55*d),1.); return; }
  gl_FragColor=vec4(c,1.)*mix(.72,.97,smoothstep(0.,.4,v)); }`];
 /** Geschlossener Körper als Netz mit Normalen. Was über den Ausschnitt hinausreicht, wird an dessen Rand glatt abgeschnitten. */
 function koerper(t, R, kz) {
@@ -45,10 +46,16 @@ function koerper(t, R, kz) {
   for (const o of [1, -1]) { const s = p.length; for (let j = 0; j <= B; j++) for (let i = 0; i <= A; i++) { const w = i / A * 2 * Math.PI, r = Math.sin(j / B * Math.PI / 2), q = t.r / R * r * (1 + (rand(w) - 1) * r), h = dicke(r) * (1 + .1 * Math.sin(w * 3 + r * 6) * r); p.push([k(q * Math.cos(w)), k(q * Math.sin(w)), m + o * rz * h, 1 - r]); if (j < B && i < A) { const a = s + j * (A + 1) + i, b = a + A + 1; ix.push(...(o > 0 ? [[a, b, a + 1], [a + 1, b, b + 1]] : [[a, a + 1, b], [a + 1, b + 1, b]])); } } }
   return netz(p, ix);
 }
+/** Erdmantel als durchgehende Schicht über die ganze Grundfläche. Kern -1 schaltet im Shader auf glühendes, festes Gestein. */
+function platte(o, u) {
+  const e = [[-1, -1], [1, -1], [1, 1], [-1, 1]], p = [...e.map(q => [...q, o, -1]), ...e.map(q => [...q, u, -1])], ix = [[0, 1, 2], [0, 2, 3], [4, 6, 5], [4, 7, 6]];
+  for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; ix.push([i, i + 4, j], [j, i + 4, j + 4]); }
+  return netz(p, ix);
+}
 /** Gewundener Schlot von unten nach oben, Höhen im Bildmaß. spitz = läuft oben aus. */
-function rohr(z0, z1, dick, spitz) {
+function rohr(z0, z1, dick, spitz, strich) {
   const A = 14, B = 40, p = [], ix = [];
-  for (let j = 0; j <= B; j++) { const f = j / B, z = z0 + (z1 - z0) * f, e = Math.sin(f * Math.PI) * .035, r = dick * (spitz ? 1 - .92 * f : 1), x = windung(z * 7) * e, y = windung(z * 7 + 3) * e; for (let i = 0; i <= A; i++) { const w = i / A * 2 * Math.PI; p.push([x + r * Math.cos(w), y + r * Math.sin(w), z, .8]); if (j < B && i < A) { const a = j * (A + 1) + i, b = a + A + 1; ix.push([a, a + 1, b], [a + 1, b + 1, b]); } } }
+  for (let j = 0; j <= B; j++) { const f = j / B, z = z0 + (z1 - z0) * f, e = Math.sin(f * Math.PI) * .035, r = dick * (spitz ? 1 - .92 * f : 1), x = windung(z * 7) * e, y = windung(z * 7 + 3) * e; for (let i = 0; i <= A; i++) { const w = i / A * 2 * Math.PI; p.push([x + r * Math.cos(w), y + r * Math.sin(w), z, .8]); if (j < B && i < A && !(strich && j % 6 > 2)) { const a = j * (A + 1) + i, b = a + A + 1; ix.push([a, a + 1, b], [a + 1, b + 1, b]); } } }
   return netz(p, ix);
 }
 /** Gemessener Körper aus public/koerper/, am Rand des Ausschnitts abgeschnitten. */
@@ -73,9 +80,9 @@ export async function raumkarte({ vulkan, punkte, ort, km, magma }) {
   const P = punkte.filter(p => p.lat != null && p.lon != null && p.tiefe != null).map(p => ({ p, x: (p.lon - ort.lon) * gx, y: (p.lat - ort.lat) * gy, z: Math.max(0, p.tiefe) }));
   const weit = P.map(q => Math.max(Math.abs(q.x), Math.abs(q.y))).sort((a, b) => a - b), R = Math.min(G.km, Math.max(km / 2, magma ? magmaBreite(vulkan) : 0, (weit[Math.ceil(weit.length * .95) - 1] || 0) * 1.1));
   let drin = P.filter(q => Math.max(Math.abs(q.x), Math.abs(q.y)) <= R); const ausserhalb = P.length - drin.length, mt = magma ? magmaTiefe(vulkan) : 0;
-  // Beben weit unter dem Vulkan würden den Magmaspeicher unsichtbar klein machen.
-  const nah = magma && Math.max(0, ...drin.map(q => q.z)) > 6 * mt, alleN = drin.length; if (nah) drin = drin.filter(q => q.z <= mt);
-  const max = Math.max(1, mt, ...drin.map(q => q.z)), s = schritt(max), unten = Math.ceil(max / s - 1e-9) * s;
+  // Mit Magma endet die Zeichnung am Erdmantel, tiefere Beben zeigt die Ansicht ohne Magma.
+  const nah = magma, alleN = drin.length; if (nah) drin = drin.filter(q => q.z <= mt);
+  const max = Math.max(1, mt, ...drin.map(q => q.z)), s = schritt(max), unten = mt || Math.ceil(max / s - 1e-9) * s;
   const kz = Math.min(1 / R, 1.25 / unten), hoch = G.hoch / 1000;
 
   // Höhe an einer Stelle, bilinear aus dem Raster
@@ -91,9 +98,10 @@ export async function raumkarte({ vulkan, punkte, ort, km, magma }) {
   const ort3 = q => [q.x / R, q.y / R, -q.z * kz], pkt = new Float32Array(ordnung.flatMap(q => [...ort3(q), q === top ? 46 : 5 + Math.max(0, q.p.v) * 4, q === top ? 2 : drin.length > 150 ? .6 : .85]));
   // Rahmen: Bodenquadrat, Kanten und je Tiefenmarke ein Ring
   const ring = z => { const e = [[-1, -1], [1, -1], [1, 1], [-1, 1]]; return e.flatMap((a, i) => [...a, z, ...e[(i + 1) % 4], z]); }, B = -unten * kz, marken = []; for (let z = s; z <= unten + 1e-9; z += s) marken.push(z);
-  const lin = new Float32Array([...ring(B), ...ring(0), ...[[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(e => [...e, 0, ...e, B]), ...marken.slice(0, -1).flatMap(z => ring(-z * kz)), ...(top ? [...ort3(top).slice(0, 2), 0, ...ort3(top)] : [])]), fest = 24;
+  const lin = new Float32Array([...ring(B), ...ring(0), ...[[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(e => [...e, 0, ...e, B]), ...marken.filter(z => z < unten - 1e-6).flatMap(z => ring(-z * kz)), ...(top ? [...ort3(top).slice(0, 2), 0, ...ort3(top)] : [])]), fest = 24;
   const glut = magma ? MAGMA[vulkan].teile.map(t => { const d = koerper(t, R, kz); return { d, n: d.length / 7 }; }) : [];
-  if (magma) for (const [a, o] of schlote(vulkan, unten)) { const oben = o == null ? hoehe(0, 0) * kh : -o * kz, d = rohr(-Math.min(a, unten) * kz, oben, .017, o != null && !MAGMA[vulkan].teile.some(t => o >= t.von)); glut.push({ d, n: d.length / 7 }); }
+  if (magma) for (const [a, o, strich] of schlote(vulkan)) { const oben = o == null ? hoehe(0, 0) * kh : -o * kz, d = rohr(-Math.min(a, unten) * kz, oben, .017, o != null && !MAGMA[vulkan].teile.some(t => o >= t.von), strich); glut.push({ d, n: d.length / 7 }); }
+  if (magma) { const d = platte(-MAGMA[vulkan].moho * kz, -unten * kz); glut.push({ d, n: d.length / 7 }); }
   if (form) { const d = ausMessung(form, R, kz); glut.push({ d, n: d.length / 7 }); }
 
   const box = h('div', 'raum'), c = h('canvas'), tip = h('div', 'tipp'), zurueck = h('button', 'heim', 'Zurücksetzen'), auf = h('button', 'auf', 'Groß öffnen'), osm = h('a', 'osm', '© OpenStreetMap-Mitwirkende'); tip.hidden = true; zurueck.hidden = true;
@@ -105,7 +113,7 @@ export async function raumkarte({ vulkan, punkte, ort, km, magma }) {
   if (top) schilder.push(schild(de(top.p.v), ...ort3(top), 'spitze'));
   const einzeln = magma ? MAGMA[vulkan].teile.filter(t => t.name) : []; for (const t of einzeln) schilder.push(schild(t.name, 0, 0, -t.bis * kz, 'glut'));
   if (magma && !einzeln.length) { const M = MAGMA[vulkan], t = M.teile.at(-1), [x, y] = form ? M.mess.mitte : [0, 0]; schilder.push(schild(M.name || 'Magma, geschätzt', x / R, y / R, -(form ? M.mess.oben ?? M.mess.bis : t.bis) * kz, form && M.mess.oben ? 'glut oben' : 'glut')); }
-  if (magma && MAGMA[vulkan].tiefer && MAGMA[vulkan].teile.at(-1).r / R < .3 && !einzeln.length) schilder.push(schild('↑ aus dem Erdmantel', 0, 0, B, 'glut'));
+  if (magma) { const M = MAGMA[vulkan]; schilder.push(schild(`Erdmantel, ab etwa ${M.moho} km`, 0, 0, -(M.moho + unten) / 2 * kz, 'glut')); if (M.ohneForm) schilder.push(schild(M.ohneForm.name, 0, 0, -(M.ohneForm.ab + 4) * kz, 'glut')); }
   const tiefen = [0, ...marken].map(z => ({ ...schild(de(z, z % 1 ? 1 : 0) + ' km', 0, 0, -z * kz, 'tiefe'), z: -z * kz }));
   box.append(tip, zurueck, auf, osm); let gross = false;
   const klein = { yaw: -.42, pitch: .24, zoom: 1.06 }, hochkant = { yaw: -.42, pitch: .3, zoom: 1.22 }; let start = klein; const b = blick[vulkan] ||= { ...klein };

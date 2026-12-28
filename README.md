@@ -9,7 +9,7 @@ Private Web-App fürs iPhone: Aktivität von Campi Flegrei, Vesuv, Ätna, Stromb
 - `tools/profile.py` holt die Geländehöhen für den Querschnitt (SRTM über NASA GIBS)
 - `tools/seed.mjs` lädt Vergangenheitsdaten
 
-`public/raum.js` ist die 3D-Ansicht (WebGL ohne Bibliothek), `public/magma.js` enthält die vermuteten Magmaspeicher mit Quellen, `public/koerper/` die gemessenen Körper für Ätna und Laacher See (erzeugt mit `tools/magma.py`).
+`public/raum.js` ist die 3D-Ansicht (WebGL ohne Bibliothek), `public/magma.js` enthält die vermuteten Magmaspeicher und die Tiefe des Erdmantels mit Quellen (nur Belegtes, Unbekanntes wird gestrichelt oder nur beschriftet), `public/koerper/` die gemessenen Körper für Ätna und Laacher See (erzeugt mit `tools/magma.py`).
 
 Test: `npm test`. Lokal: `wrangler d1 migrations apply seismos --local`, dann `wrangler dev` mit `ACCESS_CODE=…` in `.dev.vars`.
 
