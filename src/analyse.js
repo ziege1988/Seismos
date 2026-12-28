@@ -58,7 +58,7 @@ export function bebenOrte(v, q) {
     const la = median(o.map(x => x.lat)), lo = median(o.map(x => x.lon)), ab = (x, y) => [(x.lat - y.lat) * 111.2, (x.lon - y.lon) * 111.2 * Math.cos(y.lat * Math.PI / 180)];
     const [n, e] = ab({ lat: la, lon: lo }, c), r = Math.hypot(n, e), s = median(o.map(x => Math.hypot(...ab(x, { lat: la, lon: lo }))));
     const richtung = ['nördlich', 'nordöstlich', 'östlich', 'südöstlich', 'südlich', 'südwestlich', 'westlich', 'nordwestlich'][Math.round(((Math.atan2(e, n) * 180 / Math.PI + 360) % 360) / 45) % 8];
-    out.karte = { haupt: r < .5 ? `Der Schwerpunkt lag direkt bei ${c.bezug}.` : `Der Schwerpunkt lag rund ${km(r)} ${richtung} von ${c.bezug}.`, neben: o.length > 4 ? `Die Hälfte der Beben lag höchstens ${km(s)} davon entfernt.` : '', bild: ['Je größer der Punkt, desto stärker das Beben. Das stärkste ist hervorgehoben.'], kurz: o.length < 5 ? 'Zu wenige Beben für ein Muster' : s < c.km / 6 ? 'Beben eng beieinander' : 'Beben breit verteilt', ausblick, frage };
+    out.karte = { haupt: o.length < 5 ? `${o.length === 1 ? 'Ein Beben' : `${o.length} Beben`} mit Ortsangabe, zu wenige für einen Schwerpunkt.` : r < .5 ? `Der Schwerpunkt lag direkt ${c.bezug[1]}.` : `Der Schwerpunkt lag rund ${km(r)} ${richtung} ${c.bezug[0]}.`, neben: o.length > 4 ? `Die Hälfte der Beben lag höchstens ${km(s)} davon entfernt.` : '', bild: ['Je größer der Punkt, desto stärker das Beben. Das stärkste ist hervorgehoben.'], kurz: o.length < 5 ? 'Zu wenige Beben für ein Muster' : s < c.km / 6 ? 'Beben eng beieinander' : 'Beben breit verteilt', ausblick, frage };
   }
   return out;
 }
