@@ -14,7 +14,7 @@ import { ausfaelle, dauer, leseJobs } from './ausfall.js';
 export function aufgabe(t) {
   const m = Math.floor(t / MIN), s = m % 5, i = Math.floor(m / 5) % 12;
   if (s < 4) return ['beben-flegrei', ['beben-vesuv', 'beben-etna', 'beben-stromboli', 'beben-laach'][i % 4], 'tremor-stromboli', 'tremor-etna'][s];
-  return ['kamera-stromboli', 'vona', 'kamera-etna', 'kamera-stromboli', 'aufnahmen', 'waerme-N20', 'kamera-stromboli', 'vona', 'kamera-etna', 'kamera-stromboli', 'aufnahmen', Math.floor(t / STD) % 6 === 0 ? 'hebung' : Math.floor(t / STD) % 6 === 4 ? 'forschung' : 'waerme-N21'][i];
+  return ['kamera-stromboli', 'vona', 'kamera-etna', 'kamera-stromboli', 'aufnahmen', 'waerme-N20', 'kamera-stromboli', 'vona', 'kamera-etna', 'kamera-stromboli', 'aufnahmen', Math.floor(t / STD) % 6 === 0 ? 'hebung' : Math.floor(t / STD) % 6 === 3 ? 'forschung' : 'waerme-N21'][i];
 }
 
 export async function cron(env, t) {
