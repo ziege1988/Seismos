@@ -12,7 +12,7 @@ import { ausfaelle, dauer, leseJobs } from './ausfall.js';
 
 export function aufgabe(t) {
   const m = Math.floor(t / MIN), s = m % 5, i = Math.floor(m / 5) % 12;
-  if (s < 4) return ['beben-flegrei', ['beben-vesuv', 'beben-etna', 'beben-stromboli'][i % 3], 'tremor-stromboli', 'tremor-etna'][s];
+  if (s < 4) return ['beben-flegrei', ['beben-vesuv', 'beben-etna', 'beben-stromboli', 'beben-laach'][i % 4], 'tremor-stromboli', 'tremor-etna'][s];
   return ['kamera-stromboli', 'vona', 'kamera-etna', 'kamera-stromboli', 'aufnahmen', 'waerme-N20', 'kamera-stromboli', 'vona', 'kamera-etna', 'kamera-stromboli', 'aufnahmen', Math.floor(t / STD) % 6 === 0 ? 'hebung' : 'waerme-N21'][i];
 }
 
@@ -28,7 +28,7 @@ const setze = (db, k, v) => db.prepare('INSERT OR REPLACE INTO state VALUES (?,?
 const alle = async (db, sql, ...p) => (await db.prepare(sql).bind(...p).all()).results;
 
 /** Speichert ein Ereignis. Push nur, wenn es neu oder stärker als bisher gemeldet und noch frisch ist. */
-async function ereignis(env, e, frisch = Date.now() - e.t < 6 * STD) {
+async function ereignis(env, e, frisch = Date.now() - e.t < (VULKANE[e.vulkan].frist || 6 * STD)) {
   const db = env.DB, a = await db.prepare('SELECT wert FROM events WHERE id=?').bind(e.id).first(), w = e.wert ?? null;
   if (!a) await db.prepare('INSERT INTO events (id, vulkan, kind, t, title, text, captured, wert) VALUES (?,?,?,?,?,?,?,?)').bind(e.id, e.vulkan, e.kind, e.t, e.title, e.text, VULKANE[e.vulkan].kamera ? 0 : 1, w).run();
   else if (w == null || a.wert === w || e.kind === 'tremor' && a.wert > w) return;
@@ -48,14 +48,26 @@ async function pruefeAusfall(env) {
 
 async function beben(env, v) {
   const db = env.DB, c = VULKANE[v], gossip = c.beben === 'gossip';
-  let neu, ab;
+  let neu, ab, etag;
   if (gossip) {
     const alt = await lies(db, 'etag:' + v);
     const r = await Q.hole(Q.gossipUrl(v), { headers: { Range: 'bytes=-24000', ...(alt ? { 'If-None-Match': alt } : {}) } });
     if (r.status === 304) return 'unverändert';
     neu = Q.leseGossip(await r.text(), r.status === 206);
     ab = Math.min(...neu.map(x => x.t));
-    var etag = r.headers.get('etag');
+    etag = r.headers.get('etag');
+  } else if (c.beben === 'koeln') {
+    const jetzt = new Date(), j = jetzt.getUTCFullYear(), alt = await lies(db, 'etag:' + v), kopf = { Range: 'bytes=0-30000' };
+    if (jetzt.getUTCMonth()) {
+      const r = await Q.hole(Q.koelnUrl(j), { headers: { ...kopf, ...(alt ? { 'If-None-Match': alt } : {}) } });
+      if (r.status === 304) return 'unverändert';
+      neu = Q.leseKoeln(await r.text(), v); etag = r.headers.get('etag');
+    } else { // Im Januar fehlt die neue Jahresdatei anfangs, das Vorjahr wird noch ergänzt.
+      const l = await Promise.all([Q.hole(Q.koelnUrl(j), { headers: kopf }).then(r => r.text()).catch(e => { if (/404|416/.test(e.message)) return ''; throw e; }), Q.hole(Q.koelnUrl(j - 1), { headers: kopf }).then(r => r.text())]);
+      neu = l.flatMap(t => Q.leseKoeln(t, v));
+    }
+    if (!neu.length) throw new Error('Die Erdbebenliste aus Köln ist leer oder hat ein neues Format');
+    ab = Math.min(...neu.map(x => x.t));
   } else {
     ab = Date.now() - 5 * TAG;
     neu = Q.leseFdsn(await (await Q.hole(Q.fdsnUrl(v, ab))).text());
@@ -72,7 +84,7 @@ async function beben(env, v) {
   const kand = neu.filter(x => x.mag >= 2 && x.t > Date.now() - 2 * TAG), ab2 = kand.length ? await schwelle(env, v, 'beben', c.pushMag) : 0;
   for (const x of kand) if (x.mag >= ab2) await ereignis(env, bebenEreignis(v, x));
   const letzter = (await db.prepare("SELECT MAX(t) t FROM events WHERE vulkan=? AND kind='schwarm'").bind(v).first())?.t || 0;
-  for (const e of schwaerme(v, neu.filter(x => x.t > Date.now() - 6 * STD), letzter)) await ereignis(env, e);
+  for (const e of schwaerme(v, neu.filter(x => x.t > Date.now() - (c.frist || 6 * STD)), letzter)) await ereignis(env, e);
   if (etag) await setze(db, 'etag:' + v, etag);
   return `${st.length} Änderungen`;
 }

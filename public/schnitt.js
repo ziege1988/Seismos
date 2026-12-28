@@ -1,0 +1,69 @@
+// Querschnitt von West nach Ost: oben die Landschaft, darunter die Beben in ihrer Tiefe.
+import { el, lang, schritt } from '/chart.js';
+import { PROFIL } from '/profile.js';
+const de = (n, d = 1) => n.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
+const W = 440, H = 330, L = 28, R = 10, B = 30, MEER = 76; // MEER = Höhe des Meeresspiegels im Bild
+
+/** @param o {vulkan, punkte:[{t,v,lat,lon,tiefe}], ort:{lat,lon,name}, km: kleinste Breite} */
+export function querschnitt({ vulkan, punkte, ort, km }) {
+  const { km: halb, m } = PROFIL[vulkan], grad = 111.2 * Math.cos(ort.lat * Math.PI / 180);
+  const P = punkte.filter(p => p.lon != null && p.tiefe != null).map(p => ({ p, x: (p.lon - ort.lon) * grad, z: Math.max(0, p.tiefe) }));
+  const weit = P.map(q => Math.abs(q.x)).sort((a, b) => a - b), rand = Math.min(halb, Math.max(km / 2, (weit[Math.ceil(weit.length * .95) - 1] || 0) * 1.12));
+  const drin = P.filter(q => Math.abs(q.x) <= rand), roh = Math.max(1, ...drin.map(q => q.z)), s = schritt(roh), unten = Math.ceil(roh / s - 1e-9) * s;
+  const X = x => L + (x + rand) / (2 * rand) * (W - L - R), Y = z => MEER + z / unten * (H - B - MEER);
+  // Landschaft im selben Maßstab wie die Tiefe, solange sie dabei erkennbar bleibt und ins Bild passt.
+  const land = m.map((h, i) => [(i / (m.length - 1) * 2 - 1) * halb, h / 1000]).filter(([x]) => Math.abs(x) <= rand + 2 * halb / m.length), hoch = Math.max(...land.map(l => l[1]));
+  const echt = (H - B - MEER) / unten, f = Math.max(26 / hoch, Math.min(52 / hoch, echt)), YL = h => MEER - Math.max(0, h) * f;
+
+  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Querschnitt mit ${drin.length} Beben unter der Landschaft` }), id = 's' + Math.random().toString(36).slice(2, 8), defs = el('defs');
+  const verlauf = (n, stufen, a) => { const g = el(a ? 'linearGradient' : 'radialGradient', { id: id + n, ...a }); g.append(...stufen.map(([o, c, d]) => el('stop', { offset: o, 'stop-color': c, 'stop-opacity': d }))); return g; }, senk = { x1: 0, y1: 0, x2: 0, y2: 1 };
+  const kasten = el('clipPath', { id: id + 'c' }); kasten.append(el('rect', { x: L, y: 0, width: W - L - R, height: H - B }));
+  defs.append(kasten, verlauf('g', [[0, '#ec8a4c', .95], [.35, '#d9713c', .55], [1, '#d9713c', 0]]), verlauf('b', [[0, '#5a3a4a', .85], [.3, '#33294f', .75], [1, '#141a3c', .55]], senk), verlauf('l', [[0, '#a8705a', 1], [1, '#5a3a4a', 1]], senk));
+  svg.append(defs);
+  const bild = el('g', { 'clip-path': `url(#${id}c)` }); svg.append(bild);
+  bild.append(el('rect', { x: L, y: MEER, width: W - L - R, height: H - B - MEER, fill: `url(#${id}b)` }));
+  const linie = land.map(([x, h], i) => `${i ? 'L' : 'M'}${X(x).toFixed(1)} ${YL(h).toFixed(1)}`).join('');
+  bild.append(el('path', { d: `${linie}L${X(land.at(-1)[0])} ${MEER + .5}L${X(land[0][0])} ${MEER + .5}Z`, fill: `url(#${id}l)` }));
+  const text = (x, y, t, a = {}) => el('text', { x, y, fill: '#b4bbdc', 'font-size': 11.5, 'font-family': 'DM Sans', 'text-anchor': 'middle', ...a }, t), saum = { 'paint-order': 'stroke', stroke: '#15183a', 'stroke-width': 3.5, 'stroke-linejoin': 'round' };
+  for (let z = s; z <= unten + 1e-9; z += s) svg.append(el('line', { x1: L, x2: W - R, y1: Y(z), y2: Y(z), stroke: '#8f9cd4', 'stroke-opacity': .16, 'stroke-width': .8 }), text(L - 8, Y(z) + 4, de(z, s % 1 ? 1 : 0), { 'text-anchor': 'end', 'font-size': 12.5 }));
+  svg.append(text(L - 8, MEER + 4, '0', { 'text-anchor': 'end', 'font-size': 12.5 }));
+  // Erdoberfläche: Land als helle Kante, Meer als blauer Streifen
+  bild.append(el('path', { d: linie, fill: 'none', stroke: '#f0c9a0', 'stroke-width': 1.4, 'stroke-linejoin': 'round' }));
+  let a = null; const meere = [];
+  land.forEach(([x, h], i) => { const see = h <= 0; if (see && a == null) a = x; if (a != null && (!see || i === land.length - 1)) { meere.push([Math.max(a, -rand), Math.min(x, rand)]); a = null; } });
+  for (const [v, b] of meere) if (X(b) - X(v) > 6) {
+    bild.append(el('rect', { x: X(v), y: MEER - 1, width: X(b) - X(v), height: 6, fill: '#5b8fd0', 'fill-opacity': .75 }));
+    if (X(b) - X(v) > 60) svg.append(text((X(v) + X(b)) / 2, MEER - 7, 'Meer', { fill: '#9dbfe8' }));
+  }
+  const mitte = land.reduce((x, l, i) => (Math.abs(l[0]) < Math.abs(land[x][0]) ? i : x), 0), spiegel = land[mitte][1]; let i0 = mitte, i1 = mitte;
+  while (land[i0 - 1]?.[1] === spiegel) i0--; while (land[i1 + 1]?.[1] === spiegel) i1++;
+  if (spiegel > 0 && land[i1][0] - land[i0][0] > 1) bild.append(el('rect', { x: X(land[i0][0]), y: YL(spiegel) - .7, width: X(land[i1][0]) - X(land[i0][0]), height: 4, fill: '#5b8fd0' }));
+  const ks = schritt(rand * 1.6), kd = ks % 1 ? 1 : 0;
+  for (let x = Math.ceil(-rand / ks) * ks; x <= rand; x += ks) {
+    svg.append(el('line', { x1: X(x), x2: X(x), y1: H - B, y2: H - B + 5, stroke: '#8f9cd4', 'stroke-width': .8 }));
+    if (X(x) > L + 12 && X(x) < W - R - 14) svg.append(text(X(x), H - B + 20, Math.abs(x) < 1e-9 ? '0' : de(Math.abs(x), kd) + ' km', { 'font-family': 'DM Mono' }));
+  }
+  svg.append(el('line', { x1: L, x2: W - R, y1: H - B, y2: H - B, stroke: '#8f9cd4', 'stroke-opacity': .6 }), text(L + 2, 14, 'West', { 'text-anchor': 'start' }), text(W - R - 2, 14, 'Ost', { 'text-anchor': 'end' }));
+
+  const top = drin.reduce((x, q) => (!x || q.p.v > x.p.v ? q : x), null);
+  for (const q of drin) if (q !== top) bild.append(el('circle', { cx: X(q.x), cy: Y(q.z), r: 1.6 + Math.max(0, q.p.v) * 1.3, fill: '#d6dcff', 'fill-opacity': drin.length > 150 ? .5 : .78, stroke: '#10152f', 'stroke-width': .6 }));
+  const gipfel = Math.min(...land.filter(([x]) => Math.abs(x) < rand * .06 + .15).map(l => YL(l[1])));
+  svg.append(text(X(0), gipfel - 8, ort.name, { fill: '#fdf6ec', 'font-size': 12.5, 'font-weight': 600, ...saum }));
+  if (top) {
+    const x = X(top.x), y = Y(top.z), r = x < W - 60;
+    svg.append(el('circle', { cx: x, cy: y, r: 19, fill: `url(#${id}g)` }), el('circle', { cx: x, cy: y, r: 4, fill: '#f0c78c', stroke: '#1c1a33', 'stroke-width': 1.1 }), text(x + (r ? 9 : -9), y + 5, de(top.p.v), { fill: '#efb47c', 'font-size': 15, 'font-weight': 600, 'text-anchor': r ? 'start' : 'end', ...saum }));
+  }
+
+  const box = document.createElement('div'), tip = document.createElement('div'), ring = el('circle', { r: 8, fill: 'none', stroke: '#fdf6ec', 'stroke-width': 1.4, visibility: 'hidden' });
+  box.className = 'dia'; tip.className = 'tipp'; tip.hidden = true; svg.append(ring); box.append(svg, tip);
+  const zeige = e => {
+    const r = svg.getBoundingClientRect(), mx = (e.clientX - r.left) / r.width * W, my = (e.clientY - r.top) / r.height * H;
+    let b, d = 900; for (const q of drin) { const k = (X(q.x) - mx) ** 2 + (Y(q.z) - my) ** 2; if (k < d) { d = k; b = q; } }
+    tip.hidden = !b; ring.setAttribute('visibility', b ? 'visible' : 'hidden'); if (!b) return;
+    ring.setAttribute('cx', X(b.x)); ring.setAttribute('cy', Y(b.z));
+    tip.replaceChildren(Object.assign(document.createElement('b'), { textContent: `${de(b.p.tiefe)} km tief` }), `${lang(b.p.t)} · Magnitude ${de(b.p.v)}`);
+    tip.style.left = Math.max(0, Math.min(r.width - tip.offsetWidth, X(b.x) / W * r.width - tip.offsetWidth / 2)) + 'px'; tip.style.top = Y(b.z) / H * r.height - tip.offsetHeight - 16 + 'px';
+  };
+  svg.addEventListener('pointerdown', zeige); svg.addEventListener('pointermove', zeige); svg.addEventListener('pointerleave', () => { tip.hidden = true; ring.setAttribute('visibility', 'hidden'); });
+  return { box, ausserhalb: P.length - drin.length, ohneOrt: punkte.length - P.length, massstab: Math.abs(f / echt - 1) < .1 };
+}

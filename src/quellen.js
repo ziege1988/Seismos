@@ -36,6 +36,20 @@ export function leseFdsn(txt) {
     .map(f => ({ id: +f[0], t: utc(f[1].replace('T', ' ')), lat: +f[2], lon: +f[3], depth: zahl(f[4]), mag: zahl(f[10]), level: 'INGV' }));
 }
 
+export const koelnUrl = jahr => `https://www.seismo.uni-koeln.de/data/${jahr}.js`;
+/** Jahresliste der Erdbebenstation Bensberg, neueste zuerst. Sprengungen und Bergbau (M, S) bleiben außen vor. */
+export function leseKoeln(txt, v) {
+  const c = VULKANE[v], grad = 111.2 * Math.cos(c.lat * Math.PI / 180), out = [];
+  for (const m of txt.matchAll(/EventArray\[\d+\]="(\d\d)\.(\d\d)\.(\d{4}) +(\d+): *(\d+): *([\d.]+) +([\d.]+) +([\d.]+) +(-?[\d.]+)(F?) *(-?[\d.]+) +(\w) /g)) {
+    const [, d, mo, j, h, mi, s, la, lo, z, fest, mag, art] = m, lat = +la, lon = +lo;
+    if (art !== 'Q' || Math.hypot((lat - c.lat) * 111.2, (lon - c.lon) * grad) > c.km) continue;
+    const t = Date.UTC(+j, mo - 1, +d, +h, +mi) + Math.round(s * 1000);
+    // F = Tiefe vorgegeben statt gemessen
+    out.push({ id: Math.floor(t / 1000), t, lat, lon, depth: fest ? null : +z, mag: +mag, level: 'BNS' });
+  }
+  return out;
+}
+
 export function signalUrl(station, von, bis) {
   const i = t => new Date(t).toISOString().slice(0, 19);
   return `https://webservices.ingv.it/fdsnws/dataselect/1/query?net=IV&sta=${station}&cha=HHZ&start=${i(von)}&end=${i(bis)}`;

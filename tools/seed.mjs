@@ -14,7 +14,7 @@ async function pool(items, n, f) { const out = []; let i = 0; await Promise.all(
 
 async function beben(v) {
   const c = VULKANE[v], ab = jetzt - 125 * TAG;
-  const q = (c.beben === 'gossip' ? Q.leseGossip(await (await Q.hole(Q.gossipUrl(v))).text(), false) : Q.leseFdsn(await (await Q.hole(Q.fdsnUrl(v, ab))).text())).filter(x => x.t > ab);
+  const j = new Date().getUTCFullYear(), q = (c.beben === 'koeln' ? (await Promise.all([j - 1, j].map(async y => Q.leseKoeln(await (await Q.hole(Q.koelnUrl(y))).text(), v)))).flat() : c.beben === 'gossip' ? Q.leseGossip(await (await Q.hole(Q.gossipUrl(v))).text(), false) : Q.leseFdsn(await (await Q.hole(Q.fdsnUrl(v, ab))).text())).filter(x => x.t > ab);
   ein('quakes', q.map(x => [v, x.id, x.t, x.lat, x.lon, x.depth, x.mag, x.level]));
   const ev = [...q.filter(x => x.mag >= c.pushMag).map(x => bebenEreignis(v, x)), ...schwaerme(v, q)];
   ein('events', ev.map(e => [e.id, v, e.kind, e.t, e.title, e.text, 1, e.wert ?? null]));

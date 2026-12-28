@@ -22,6 +22,7 @@ export function bebenAnalyse(v, h, q, auto, mittel) {
     : v === 'flegrei' ? 'Schwache Beben und kurze Schwärme gehören hier zur laufenden Bodenhebung. Einzelne spürbare Beben sind jederzeit möglich. Ein Hinweis auf einen Ausbruch lässt sich aus der Bebenzahl allein nicht ableiten.'
       : v === 'vesuv' ? 'Einzelne schwache, flache Beben unter dem Krater sind am Vesuv normal. Aus der Bebenzahl allein lässt sich kein Ausbruch ableiten.'
         : v === 'etna' ? 'Schwache Beben sind am Ätna alltäglich. Für die Ausbruchsaktivität ist der Tremor aussagekräftiger.'
+          : v === 'laach' ? 'Schwache Beben sind in der Osteifel normal, die meisten entstehen an der Ochtendunger Störungszone. Der Vulkan schläft seit rund 13.000 Jahren. Aus der Bebenzahl allein lässt sich kein Erwachen ableiten.'
           : 'Beben ab Magnitude 1 sind am Stromboli selten. Maßgeblich für seine Aktivität ist der Tremor.';
   if (!n) return { ...kopf, titel: 'Keine Beben', haupt: 'In diesem Zeitraum ist kein Beben mit Magnitude gelistet.', neben: auto ? `${auto} automatische Meldungen warten noch auf Prüfung.` : '', bild: ['Es gibt nichts Auffälliges zu sehen.'], ausblick, kurz };
   const max = q.reduce((a, b) => (b.mag > a.mag ? b : a));
@@ -51,7 +52,7 @@ export function bebenOrte(v, q) {
     const m = median(t.map(x => x.depth)), h = t.length >> 1, a = median(t.slice(0, h).map(x => x.depth)), b = median(t.slice(h).map(x => x.depth)), d = b - a;
     const trend = t.length < 20 ? null : Math.abs(d) < Math.max(.4, .3 * a) ? 0 : Math.sign(d);
     out.tiefe = { haupt: `Die meisten Beben lagen um ${km(m)} Tiefe.`, neben: trend == null ? 'Für einen Trend sind es zu wenige Beben.' : trend ? `Zuletzt lagen sie ${trend < 0 ? 'flacher' : 'tiefer'}: ${km(b)} statt ${km(a)}.` : 'Die Tiefe ist gleich geblieben.',
-      bild: [`Das flachste lag bei ${km(Math.min(...t.map(x => x.depth)))}, das tiefste bei ${km(Math.max(...t.map(x => x.depth)))}.`, 'Je größer der Punkt, desto stärker das Beben. Oben ist die Oberfläche.'], kurz: trend ? `Beben ${trend < 0 ? 'zuletzt flacher' : 'zuletzt tiefer'}` : trend === 0 ? 'Tiefe unverändert' : 'Noch kein Trend', ausblick, frage };
+      bild: [`Das flachste lag bei ${km(Math.min(...t.map(x => x.depth)))}, das tiefste bei ${km(Math.max(...t.map(x => x.depth)))}.`, 'Je größer der Punkt, desto stärker das Beben. Null ist die Höhe des Meeresspiegels.', ...(v === 'stromboli' && m > 50 ? ['So tiefe Beben gehören zur abtauchenden Erdplatte unter dem Tyrrhenischen Meer, nicht zum Vulkan selbst.'] : [])], kurz: trend ? `Beben ${trend < 0 ? 'zuletzt flacher' : 'zuletzt tiefer'}` : trend === 0 ? 'Tiefe unverändert' : 'Noch kein Trend', ausblick, frage };
   }
   if (!o.length) out.karte = leer;
   else {
@@ -123,8 +124,8 @@ export function warnungen(v, { ereignisse, vona, hebung, faktor, ausfall = [] },
   if (b.length) {
     const m = b.reduce((x, y) => (y.mag > x.mag ? y : x)), r = b.length - 1;
     const mehr = [r && `${r} ${r === 1 ? 'weiteres stärkeres Beben' : 'weitere stärkere Beben'}`, s && (s === 1 ? 'ein Bebenschwarm' : `${s} Bebenschwärme`)].filter(Boolean).join(' und ');
-    out.push({ stufe: frisch, titel: `Beben der Stärke\u00a0${de(m.mag)}`, text: `Am ${datum(m.t)} um ${uhr(m.t)} Uhr.${mehr ? ` Dazu ${mehr} in den letzten sieben Tagen.` : ''}`, quelle: 'Eigene Auswertung, Daten vom INGV', id: m.id });
-  } else if (s) out.push({ stufe: frisch, titel: s === 1 ? 'Bebenschwarm' : `${s} Bebenschwärme`, text: `In den letzten sieben Tagen, zuletzt am ${datum(Math.max(...ereignisse.map(e => e.t)))}.`, quelle: 'Eigene Auswertung, Daten vom INGV' });
+    out.push({ stufe: frisch, titel: `Beben der Stärke\u00a0${de(m.mag)}`, text: `Am ${datum(m.t)} um ${uhr(m.t)} Uhr.${mehr ? ` Dazu ${mehr} in den letzten sieben Tagen.` : ''}`, quelle: `Eigene Auswertung, Daten ${VULKANE[v].quelle ? 'von ' + VULKANE[v].quelle : 'vom INGV'}`, id: m.id });
+  } else if (s) out.push({ stufe: frisch, titel: s === 1 ? 'Bebenschwarm' : `${s} Bebenschwärme`, text: `In den letzten sieben Tagen, zuletzt am ${datum(Math.max(...ereignisse.map(e => e.t)))}.`, quelle: `Eigene Auswertung, Daten ${VULKANE[v].quelle ? 'von ' + VULKANE[v].quelle : 'vom INGV'}` });
   if (faktor >= TREMOR.erhoeht) out.push({ stufe: faktor >= TREMOR.faktor ? 2 : 1, titel: faktor >= TREMOR.faktor ? 'Tremor stark erhöht' : 'Tremor erhöht', text: `Aktuell ${de(faktor)}-fach über dem Üblichen. Kräftigere Ausbrüche sind möglich, sicher ist das nicht.`, quelle: 'Eigene Berechnung aus INGV-Signalen' });
   if (vona && STUFEN[vona.color]) { const [f, t] = STUFEN[vona.color]; out.push({ stufe: vona.color === 'RED' ? 2 : 1, titel: `Flugwarnstufe ${f}`, text: `${t} Gilt seit ${datum(vona.t)}`, quelle: 'Amtliche Meldung des INGV für die Luftfahrt', url: vona.url }); }
   if (hebung.length) {

@@ -8,7 +8,7 @@ export const VULKANE = {
   },
   vesuv: {
     name: 'Vesuv', ort: 'bei Neapel', gossip: 'vesuvio', lat: 40.821, lon: 14.426, km: 10, bezug: ['vom Krater', 'am Krater'],
-    diagramme: ['beben'], beben: 'gossip', pushMag: 2.5, stunden: 168,
+    diagramme: ['beben'], beben: 'gossip', pushMag: 2.5, stark: 3, stunden: 168,
   },
   etna: {
     name: 'Ätna', ort: 'Sizilien', lat: 37.751, lon: 14.994, km: 30, bezug: ['vom Gipfel', 'am Gipfel'],
@@ -21,6 +21,11 @@ export const VULKANE = {
     diagramme: ['tremor', 'waerme', 'beben'], beben: 'fdsn', pushMag: 3, stunden: 2160,
     stationen: { STRE: 1199520000, STRC: 1199520000 }, kamera: 'Sct', galerieAbstand: 30 * MIN, live: '8790a7a8-211c-4794-bcb2-41e24cd2e322',
     box: [38.75, 38.83, 15.15, 15.27],
+  },
+  laach: {
+    name: 'Laacher See', ort: 'Osteifel', lat: 50.412, lon: 7.270, km: 20, bezug: ['vom Laacher See', 'am Laacher See'],
+    // Die Kölner Liste wird von Hand gepflegt und kommt bis zu einen Tag später, daher die längere Frist für Meldungen.
+    diagramme: ['beben'], beben: 'koeln', pushMag: 2, stark: 3, frist: 48 * STD, stunden: 2160, quelle: 'der Erdbebenstation Bensberg',
   },
 };
 

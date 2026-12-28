@@ -56,7 +56,7 @@ test('Galerie hält Abstand', () => {
 test('Analyse ohne Beben', () => assert.equal(bebenAnalyse('vesuv', 24, [], 2, 1).titel, 'Keine Beben'));
 test('Zeitplan: jede Aufgabe kommt vor', () => {
   const s = new Set(Array.from({ length: 1440 }, (_, i) => aufgabe(i * 6e4)));
-  assert.deepEqual([...s].sort(), ['aufnahmen', 'beben-etna', 'beben-flegrei', 'beben-stromboli', 'beben-vesuv', 'hebung', 'kamera-etna', 'kamera-stromboli', 'tremor-etna', 'tremor-stromboli', 'vona', 'waerme-N20', 'waerme-N21']);
+  assert.deepEqual([...s].sort(), ['aufnahmen', 'beben-etna', 'beben-flegrei', 'beben-laach', 'beben-stromboli', 'beben-vesuv', 'hebung', 'kamera-etna', 'kamera-stromboli', 'tremor-etna', 'tremor-stromboli', 'vona', 'waerme-N20', 'waerme-N21']);
 });
 test('Push: Empfänger kann entschlüsseln, Signatur stimmt', async () => {
   const s = crypto.subtle, enc = new TextEncoder(), ua = await s.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
@@ -111,4 +111,9 @@ test('Bebenorte und Gesamthebung', () => {
   const q = Array.from({ length: 24 }, (_, i) => ({ t: i, mag: 1, depth: i < 12 ? 3 : 1.5, lat: 40.827, lon: 14.139 + .05 })), o = bebenOrte('flegrei', q);
   assert.match(o.tiefe.neben, /flacher/); assert.match(o.karte.haupt, /östlich von der Solfatara/); assert.equal(bebenOrte('etna', []).karte.kurz, 'Keine Einschätzung');
   const T = 864e5, g = gesamtAnalyse([{ t: 0, total: 30 }, { t: 90 * T, total: 34.5 }]); assert.match(g.neben, /4,5 cm/); assert.equal(gesamtAnalyse([{ t: 0 }]), null);
+});
+test('Kölner Liste: Umkreis, Sprengungen, vorgegebene Tiefe', () => {
+  const z = (i, s) => `EventArray[${i}]="${s}";      \nEventfile[${i}]="x";\n`;
+  const r = Q.leseKoeln(z(0, '26.12.2026 06:47:30.0 50.348  7.460   3.0  0.2 Q  OCHTENDUNG') + z(1, '26.12.2026 00:17:14.6 50.142  7.408  11.1  0.2 Q  MACKEN') + z(2, '19.11.2026 02:03:04.5 50.350  7.450  10.0F-0.1 Q  OCHTENDUNG') + z(3, '19.11.2026 02:03:04.5 50.350  7.450   0.0F 1.2 S  SPRENGUNG') + 'EventArray[4]="01.01.20', 'laach');
+  assert.equal(r.length, 2); assert.deepEqual([r[0].t, r[0].depth, r[0].mag], [Date.UTC(2026, 11, 26, 6, 47, 30), 3, 0.2]); assert.deepEqual([r[1].depth, r[1].mag], [null, -0.1]);
 });

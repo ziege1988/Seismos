@@ -19,7 +19,7 @@ function zeitmarken(von, bis) {
   for (; t <= bis; t += s * TAG) out.push([t, tag(t).replace(/\.$/, '.')]);
   return out;
 }
-const schritt = m => { const p = 10 ** Math.floor(Math.log10(m / 4)), r = m / 4 / p; return p * (r <= 1 ? 1 : r <= 2 ? 2 : r <= 2.5 ? 2.5 : r <= 5 ? 5 : 10); };
+export const schritt = m => { const p = 10 ** Math.floor(Math.log10(m / 4)), r = m / 4 / p; return p * (r <= 1 ? 1 : r <= 2 ? 2 : r <= 2.5 ? 2.5 : r <= 5 ? 5 : 10); };
 
 /**
  * @param o {von,bis,punkte:[{t,v}], art:'stiele'|'flaeche'|'tiefe', marke(p), max, betont(p), einheit, stellen, basis, tipp(p)}

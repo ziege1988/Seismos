@@ -22,7 +22,7 @@ export function ruhezeit({ ruhe: r }, t) {
 }
 
 /** Ereignisse, die auch in der Nachtruhe gemeldet werden. */
-export const stark = e => (e.kind === 'beben' ? e.wert >= (e.vulkan === 'vesuv' ? 3 : 4) : e.kind === 'tremor' ? e.wert >= 5 : e.kind === 'vona' && e.farbe === 'RED');
+export const stark = e => (e.kind === 'beben' ? e.wert >= (VULKANE[e.vulkan].stark || 4) : e.kind === 'tremor' ? e.wert >= 5 : e.kind === 'vona' && e.farbe === 'RED');
 
 /** Soll dieses Gerät die Meldung bekommen? `vorher` = zuletzt gemeldete Stärke, falls das Ereignis schon bekannt war. */
 export function melden(opt, e, vorher, t) {

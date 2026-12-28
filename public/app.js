@@ -1,6 +1,7 @@
 import { el, diagramm, funke, uhr, tag, lang } from '/chart.js';
 import { karte, tageswert } from '/so2.js';
 import { bebenkarte } from '/karte.js';
+import { querschnitt } from '/schnitt.js';
 
 const TAG = 864e5, app = document.getElementById('app'); let angemeldet = true;
 const V = {
@@ -8,6 +9,7 @@ const V = {
   vesuv: { name: 'Vesuv', ort: 'bei Neapel', dia: ['beben'], h: 168, p: [.78, .36], krater: { lat: 40.821, lon: 14.426, name: 'Vesuv' }, km: 9 },
   etna: { name: 'Ätna', ort: 'Sizilien', dia: ['beben', 'tremor', 'waerme', 'so2'], cam: true, h: 720, p: [.86, .26], krater: { lat: 37.751, lon: 14.994, name: 'Ätna' }, km: 50 },
   stromboli: { name: 'Stromboli', ort: 'Äolische Inseln', dia: ['tremor', 'waerme', 'beben'], cam: true, h: 2160, p: [.76, .28], krater: { lat: 38.789, lon: 15.213, name: 'Stromboli' }, km: 30 },
+  laach: { name: 'Laacher See', ort: 'Osteifel', dia: ['beben'], h: 2160, p: [.84, .32], krater: { lat: 50.412, lon: 7.270, name: 'Laacher See' }, km: 24 },
 };
 const K = { beben: 'Beben', hebung: 'Bodenhebung', tremor: 'Tremor', waerme: 'Wärme', so2: 'Schwefeldioxid' };
 const BEREICH = { diagramme: 'Diagramme', webcams: 'Webcams', archiv: 'Archiv' };
@@ -89,8 +91,8 @@ async function start() {
   h('section', { class: 'warnungen' }, h('h2', {}, 'Warnmeldungen'),
     d.filter(k => k.warnungen.length).sort((a, b) => b.stufe - a.stufe).map(k => h('article', { class: 'warnung w' + k.stufe }, h('h3', {}, h('a', { href: '#/' + k.id }, k.name)),
       k.warnungen.map(w => h('button', { class: 'meldung s' + w.stufe, 'aria-haspopup': 'dialog', onclick: () => warnfenster(k, w) }, h('i'), h('b', {}, w.titel))))),
-    ruhig.length ? h('p', { class: 'ruhig' }, `${ruhig.join(' und ')}: keine Warnmeldungen.`) : ''),
-  h('p', { class: 'hinweis' }, 'Die Einstufung ist eine eigene Auswertung offener Messdaten und keine amtliche Warnung. Maßgeblich sind INGV und Zivilschutz.')];
+    ruhig.length ? h('p', { class: 'ruhig' }, `${new Intl.ListFormat('de').format(ruhig)}: keine Warnmeldungen.`) : ''),
+  h('p', { class: 'hinweis' }, 'Die Einstufung ist eine eigene Auswertung offener Messdaten und keine amtliche Warnung. Maßgeblich sind INGV und Zivilschutz, für die Eifel der Landeserdbebendienst Rheinland-Pfalz.')];
 }
 
 const kopfVulkan = (v, b) => [kopf(), h('a', { class: 'zurueck', href: '#/' }, '‹ Alle Vulkane'), h('h1', {}, V[v].name, h('em', {}, V[v].ort)),
@@ -119,11 +121,12 @@ async function vulkan(v, b) {
 /** Ein Diagramm mit Text. Jeder Abschnitt lädt für sich, ein Ausfall betrifft nur ihn. */
 async function abschnitt(v, kat, warten) {
   const box = h('section', { class: 'abschnitt', 'aria-label': K[kat] }, h('div', { class: 'kicker' }, K[kat]), h('p', { class: 'quelle' }, 'Wird geladen …'));
-  let std = kat === 'beben' ? V[v].h : 24, nr = 0, sicht = SICHT[kat]?.[0][0], d;
+  let std = kat === 'beben' ? V[v].h : 24, nr = 0, sicht = SICHT[kat]?.[0][0], tief = 'schnitt', d;
   const male = () => {
     const zeit = ZEIT[kat] && h('div', { class: 'zeit', role: 'group', 'aria-label': 'Zeitraum ' + K[kat] }, ZEIT[kat].map(([x, t]) => h('button', { 'aria-pressed': String(x === std), onclick: () => { std = x; lade(); } }, t)));
     const wahl = SICHT[kat] && (kat !== 'hebung' || d.gesamt) && h('div', { class: 'sicht', role: 'group', 'aria-label': 'Ansicht ' + K[kat] }, SICHT[kat].map(([x, t]) => h('button', { 'aria-pressed': String(x === sicht), onclick: () => { sicht = x; male(); } }, t)));
-    box.replaceChildren(...ansicht(v, kat, d, zeit, wahl, sicht).filter(x => x));
+    const unter = sicht === 'tiefe' && h('div', { class: 'unterreiter', role: 'group', 'aria-label': 'Darstellung der Tiefe' }, [['schnitt', 'Querschnitt'], ['verlauf', 'Zeitverlauf']].map(([x, t]) => h('button', { 'aria-pressed': String(x === tief), onclick: () => { tief = x; male(); } }, t)));
+    box.replaceChildren(...ansicht(v, kat, d, zeit, wahl, sicht, unter, tief).filter(x => x));
   };
   const lade = async () => {
     const n = ++nr; box.querySelector('.dia')?.classList.add('laedt');
@@ -140,19 +143,25 @@ async function abschnitt(v, kat, warten) {
   return box;
 }
 
-function ansicht(v, kat, d, zeit, wahl, sicht) {
+function ansicht(v, kat, d, zeit, wahl, sicht, unter, tief) {
   const a = d.analyse, P = d.punkte, bis = d.bis, von = d.von;
   const spanne = `${tag(von)}, ${uhr(von)} Uhr bis ${tag(bis)}, ${uhr(bis)} Uhr`;
-  const t = titel(kat, a.titel, a.unter), O = 'Ortszeit in Italien';
+  const t = titel(kat, a.titel, a.unter), O = v === 'laach' ? 'Ortszeit' : 'Ortszeit in Italien';
   if (kat === 'beben') {
     const max = Math.max(...P.map(p => p.v)), g = v === 'flegrei' || v === 'vesuv';
-    const info = [h('p', { class: 'quelle' }, `Eigene Auswertung · ${spanne}`, h('br'), g ? 'Vorläufige Daten · INGV, Osservatorio Vesuviano · GOSSIP' : 'Vorläufige Daten · INGV, Erdbebendienst (FDSN)'), tabelle(['Zeit', 'Tiefe', 'Magnitude'], [...P].reverse().slice(0, 150).map(p => [lang(p.t), p.tiefe == null ? '–' : zahl(p.tiefe) + ' km', zahl(p.v)]))];
+    const info = [h('p', { class: 'quelle' }, `Eigene Auswertung · ${spanne}`, h('br'), v === 'laach' ? 'Erdbebenstation Bensberg, Universität zu Köln. Maßgeblich ist der Landeserdbebendienst Rheinland-Pfalz.' : g ? 'Vorläufige Daten · INGV, Osservatorio Vesuviano · GOSSIP' : 'Vorläufige Daten · INGV, Erdbebendienst (FDSN)'), tabelle(['Zeit', 'Tiefe', 'Magnitude'], [...P].reverse().slice(0, 150).map(p => [lang(p.t), p.tiefe == null ? '–' : zahl(p.tiefe) + ' km', zahl(p.v)]))];
+    const fehlt = m => [m.ausserhalb && `${m.ausserhalb} ${m.ausserhalb === 1 ? 'liegt' : 'liegen'} außerhalb des Ausschnitts`, m.ohneOrt && `${m.ohneOrt} ${m.ohneOrt === 1 ? 'hat' : 'haben'} keine Ortsangabe`].filter(Boolean).join(', ');
+    if (sicht === 'tiefe' && tief === 'schnitt') {
+      const m = querschnitt({ vulkan: v, punkte: P, ort: V[v].krater, km: V[v].km }), f = fehlt(m);
+      return [...t, wahl, zeit, unter, achse('Tiefe (km)', 'Blick nach Norden'), m.box, f && h('p', { class: 'quelle' }, f + '.'),
+        texte(K[kat], { ...d.tiefe, bild: [...d.tiefe.bild, `Der Schnitt läuft von West nach Ost durch ${v === 'flegrei' ? 'die Solfatara' : v === 'laach' ? 'den Laacher See' : 'den Vulkan'}. Beben nördlich und südlich davon sind auf diese Ebene übertragen. Unten steht die Entfernung in Kilometern.`, m.massstab ? 'Landschaft und Tiefe haben denselben Maßstab.' : 'Die Landschaft ist zur besseren Erkennbarkeit nicht im Maßstab der Tiefe gezeichnet.'] }, [...info, h('p', { class: 'quelle' }, 'Geländehöhen: SRTM über NASA GIBS')])];
+    }
     if (sicht === 'tiefe') {
       const T = P.filter(p => p.tiefe != null).map(p => ({ t: p.t, v: p.tiefe, mag: p.v })), top = T.reduce((x, p) => (!x || p.mag > x.mag ? p : x), null);
-      return [...t, wahl, zeit, achse('Tiefe (km)', O), diagramm({ von, bis, punkte: T, art: 'tiefe', max: 1, betont: p => p === top, marke: p => zahl(p.mag), kopf: p => `${zahl(p.v)} km tief`, tipp: p => `Magnitude ${zahl(p.mag)}`, titel: 'Tiefe der Beben' }), texte(K[kat], d.tiefe, info)];
+      return [...t, wahl, zeit, unter, achse('Tiefe (km)', O), diagramm({ von, bis, punkte: T, art: 'tiefe', max: 1, betont: p => p === top, marke: p => zahl(p.mag), kopf: p => `${zahl(p.v)} km tief`, tipp: p => `Magnitude ${zahl(p.mag)}`, titel: 'Tiefe der Beben' }), texte(K[kat], d.tiefe, info)];
     }
     if (sicht === 'karte') {
-      const m = bebenkarte({ punkte: P, ort: V[v].krater, km: V[v].km }), f = [m.ausserhalb && `${m.ausserhalb} liegen außerhalb des Ausschnitts`, m.ohneOrt && `${m.ohneOrt} haben keine Ortsangabe`].filter(Boolean).join(', ');
+      const m = bebenkarte({ punkte: P, ort: V[v].krater, km: V[v].km }), f = fehlt(m);
       return [...t, wahl, zeit, achse('Orte der Beben', f ? '' : 'Punktgröße nach Stärke'), m.box, f && h('p', { class: 'quelle' }, f + '.'), texte(K[kat], d.karte, info)];
     }
     return [...t, wahl, zeit, achse(g ? 'Magnitude (Md)' : 'Magnitude', O), diagramm({ von, bis, punkte: P, max: Math.max(3, Math.ceil(max)), schritt: 1, betont: p => p.v >= 3 || p.v === max, praefix: 'Magnitude ', tipp: p => p.tiefe == null ? '' : zahl(p.tiefe) + ' km tief', titel: `${a.titel} ${a.unter}` }), texte(K[kat], a, info)];
@@ -252,7 +261,7 @@ async function einstellungen() {
     const mehr = klapp(x.an, liste('Beben', STAERKE, x.beben, w => { x.beben = w; }), x.tremor != null && liste('Tremor', TREMOR, x.tremor, w => { x.tremor = w; }) || '');
     return [haken(V[k].name, x.an, w => { x.an = w; mehr.hidden = !w; }), mehr];
   });
-  const nacht = klapp(o.ruhe.an, liste('Von', UHR, o.ruhe.von, w => { o.ruhe.von = w; }), liste('Bis', UHR, o.ruhe.bis, w => { o.ruhe.bis = w; }), h('p', { class: 'quelle' }, 'Durch kommen nur Beben ab 4,0 (Vesuv ab 3,0), Tremor ab 5-fach und Flugwarnstufe Rot. Alles andere wird nicht nachgeholt, steht aber im Archiv.'));
+  const nacht = klapp(o.ruhe.an, liste('Von', UHR, o.ruhe.von, w => { o.ruhe.von = w; }), liste('Bis', UHR, o.ruhe.bis, w => { o.ruhe.bis = w; }), h('p', { class: 'quelle' }, 'Durch kommen nur Beben ab 4,0 (Vesuv und Laacher See ab 3,0), Tremor ab 5-fach und Flugwarnstufe Rot. Alles andere wird nicht nachgeholt, steht aber im Archiv.'));
   const felder = h('div', { class: 'wahl' }, vulkane, h('h3', {}, 'Außerdem melden'), haken('Bebenschwärme', o.schwarm, w => { o.schwarm = w; }), haken('Flugwarnungen', o.vona, w => { o.vona = w; }), haken('Datenausfall über drei Stunden', o.ausfall, w => { o.ausfall = w; }),
     h('h3', {}, 'Nachtruhe'), haken('Nachts nur starke Ereignisse', o.ruhe.an, w => { o.ruhe.an = w; nacht.hidden = !w; }), nacht);
   const an = async () => {
