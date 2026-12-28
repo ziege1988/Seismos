@@ -1,5 +1,6 @@
 // Regelbasierte Kurztexte. Sie beschreiben Messwerte und sagen bewusst keine Eruption voraus.
 import { VULKANE, STD, TAG, TREMOR } from './config.js';
+import { dauer } from './ausfall.js';
 
 const de = (n, d = 1) => n.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
 const F = o => new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Rome', ...o });
@@ -38,6 +39,28 @@ export function bebenAnalyse(v, h, q, auto, mittel) {
   if (tief != null) bild.push(`Die typische Herdtiefe lag bei ${de(tief, tief < 10 ? 1 : 0)} Kilometern.`);
   if (auto) bild.push(`${auto} automatische ${auto === 1 ? 'Meldung hat' : 'Meldungen haben'} noch keine Magnitude und ${auto === 1 ? 'fehlt' : 'fehlen'} im Diagramm.`);
   return { ...kopf, haupt: `${wann(max.t, h)} war das stärkste Beben mit Magnitude ${de(max.mag)}.`, neben: max.depth == null ? '' : `Der Bebenherd lag ${tiefe(max.depth)}.`, bild, ausblick, kurz };
+}
+
+/** Texte zur Tiefen- und Kartenansicht. */
+export function bebenOrte(v, q) {
+  const c = VULKANE[v], t = q.filter(x => x.depth != null), o = q.filter(x => x.lat != null && x.lon != null), km = x => `${de(x, x < 10 ? 1 : 0)} km`, out = {};
+  const frage = 'Einordnung', ausblick = 'Wandern Beben über Tage deutlich nach oben oder an einen neuen Ort, kann das auf Bewegung im Untergrund hinweisen. Einzelne Verschiebungen sind normal, denn schwache Beben lassen sich nur ungenau orten.';
+  const leer = { haupt: 'In diesem Zeitraum gibt es keine Beben mit Ortsangabe.', neben: '', bild: [], kurz: 'Keine Einschätzung', ausblick, frage };
+  if (!t.length) out.tiefe = leer;
+  else {
+    const m = median(t.map(x => x.depth)), h = t.length >> 1, a = median(t.slice(0, h).map(x => x.depth)), b = median(t.slice(h).map(x => x.depth)), d = b - a;
+    const trend = t.length < 20 ? null : Math.abs(d) < Math.max(.4, .3 * a) ? 0 : Math.sign(d);
+    out.tiefe = { haupt: `Die meisten Beben lagen um ${km(m)} Tiefe.`, neben: trend == null ? 'Für einen Trend sind es zu wenige Beben.' : trend ? `Zuletzt lagen sie ${trend < 0 ? 'flacher' : 'tiefer'}: ${km(b)} statt ${km(a)}.` : 'Die Tiefe ist gleich geblieben.',
+      bild: [`Das flachste lag bei ${km(Math.min(...t.map(x => x.depth)))}, das tiefste bei ${km(Math.max(...t.map(x => x.depth)))}.`, 'Je größer der Punkt, desto stärker das Beben. Oben ist die Oberfläche.'], kurz: trend ? `Beben ${trend < 0 ? 'zuletzt flacher' : 'zuletzt tiefer'}` : trend === 0 ? 'Tiefe unverändert' : 'Noch kein Trend', ausblick, frage };
+  }
+  if (!o.length) out.karte = leer;
+  else {
+    const la = median(o.map(x => x.lat)), lo = median(o.map(x => x.lon)), ab = (x, y) => [(x.lat - y.lat) * 111.2, (x.lon - y.lon) * 111.2 * Math.cos(y.lat * Math.PI / 180)];
+    const [n, e] = ab({ lat: la, lon: lo }, c), r = Math.hypot(n, e), s = median(o.map(x => Math.hypot(...ab(x, { lat: la, lon: lo }))));
+    const richtung = ['nördlich', 'nordöstlich', 'östlich', 'südöstlich', 'südlich', 'südwestlich', 'westlich', 'nordwestlich'][Math.round(((Math.atan2(e, n) * 180 / Math.PI + 360) % 360) / 45) % 8];
+    out.karte = { haupt: r < .5 ? `Der Schwerpunkt lag direkt bei ${c.bezug}.` : `Der Schwerpunkt lag rund ${km(r)} ${richtung} von ${c.bezug}.`, neben: o.length > 4 ? `Die Hälfte der Beben lag höchstens ${km(s)} davon entfernt.` : '', bild: ['Je größer der Punkt, desto stärker das Beben. Das stärkste ist hervorgehoben.'], kurz: o.length < 5 ? 'Zu wenige Beben für ein Muster' : s < c.km / 6 ? 'Beben eng beieinander' : 'Beben breit verteilt', ausblick, frage };
+  }
+  return out;
 }
 
 export function tremorAnalyse(v, h, p, basis) {
@@ -84,9 +107,17 @@ export function hebungAnalyse(p, gesamt) {
   };
 }
 
+/** Text zur Gesamthebung seit Januar 2025. */
+export function gesamtAnalyse(p) {
+  const g = p.filter(x => x.total), l = g.at(-1), a = l && [...g].reverse().find(x => x.t <= l.t - 84 * TAG);
+  if (!l) return null;
+  return { titel: `${de(l.total)} cm`, unter: 'seit Januar 2025', haupt: `Der Boden liegt rund ${de(l.total)} cm höher als im Januar 2025.`, neben: a ? `In den letzten zwölf Wochen kamen ${de(l.total - a.total)} cm dazu.` : '', bild: ['Gemessen wird mit GPS an der Station RITE in Pozzuoli.', `Der letzte Gesamtwert stammt vom ${datum(l.t)}. Nicht jedes Wochenbulletin nennt einen, und kleine Rücksprünge sind nachträgliche Korrekturen.`] };
+}
+
 const STUFEN = { YELLOW: ['Gelb', 'Der Vulkan zeigt Anzeichen erhöhter Unruhe.'], ORANGE: ['Orange', 'Erhöhte Unruhe oder ein Ausbruch mit wenig oder ohne Asche.'], RED: ['Rot', 'Ein Ausbruch mit viel Asche steht bevor oder läuft.'] };
 /** Warnmeldungen eines Vulkans, wichtigste zuerst. stufe 2 = akut, 1 = erhöht. */
-export function warnungen(v, { ereignisse, vona, hebung, faktor }, jetzt) {
+export function warnungen(v, { ereignisse, vona, hebung, faktor, ausfall = [] }, jetzt) {
+  ereignisse = ereignisse.filter(e => e.kind !== 'beben' || e.mag >= VULKANE[v].pushMag);
   const out = [], b = ereignisse.filter(e => e.kind === 'beben'), s = ereignisse.filter(e => e.kind === 'schwarm').length;
   const frisch = ereignisse.some(e => (e.kind === 'beben' || e.kind === 'schwarm') && jetzt - e.t < TAG) ? 2 : 1;
   if (b.length) {
@@ -100,10 +131,11 @@ export function warnungen(v, { ereignisse, vona, hebung, faktor }, jetzt) {
     const l = hebung.at(-1), a = [...hebung].reverse().find(x => x.t <= l.t - 28 * TAG);
     if (a && l.v - a.v >= 3) out.push({ stufe: 1, titel: 'Schnellere Hebung', text: `${de(l.v, 0)} mm pro Monat statt ${de(a.v, 0)} mm vor vier Wochen. Der neue Wert ist noch vorläufig.`, quelle: `Wochenbulletin des INGV vom ${datum(l.t)}`, url: l.url });
   }
+  if (ausfall.length) out.push({ stufe: 0, ausfall: true, titel: `${ausfall.length > 1 ? 'Daten' : ausfall[0].name} seit ${dauer(Math.max(...ausfall.map(a => a.alter)))} nicht aktuell`, text: `Letzter erfolgreicher Abruf: ${ausfall.map(a => `${a.name} am ${datum(a.gut)} um ${uhr(a.gut)} Uhr`).join(', ')}. Bis die Quelle wieder antwortet, können Werte und Meldungen fehlen.`, quelle: 'Seismos versucht es laufend erneut' });
   return out.sort((x, y) => y.stufe - x.stufe);
 }
 
 export function bebenEreignis(v, q) {
   const c = VULKANE[v];
-  return { id: `${v}-beben-${q.id}`, vulkan: v, kind: 'beben', t: q.t, title: `Beben der Stärke\u00a0${de(q.mag)}`, text: `Um ${uhr(q.t)} Uhr Ortszeit, ${c.name}${q.depth == null ? '' : `, ${tiefe(q.depth)}`}. Weitere, meist schwächere Beben sind in den nächsten Stunden möglich.` };
+  return { id: `${v}-beben-${q.id}`, vulkan: v, kind: 'beben', t: q.t, wert: q.mag, title: `Beben der Stärke\u00a0${de(q.mag)}`, text: `Um ${uhr(q.t)} Uhr Ortszeit, ${c.name}${q.depth == null ? '' : `, ${tiefe(q.depth)}`}. Weitere, meist schwächere Beben sind in den nächsten Stunden möglich.` };
 }

@@ -17,14 +17,14 @@ async function beben(v) {
   const q = (c.beben === 'gossip' ? Q.leseGossip(await (await Q.hole(Q.gossipUrl(v))).text(), false) : Q.leseFdsn(await (await Q.hole(Q.fdsnUrl(v, ab))).text())).filter(x => x.t > ab);
   ein('quakes', q.map(x => [v, x.id, x.t, x.lat, x.lon, x.depth, x.mag, x.level]));
   const ev = [...q.filter(x => x.mag >= c.pushMag).map(x => bebenEreignis(v, x)), ...schwaerme(v, q)];
-  ein('events', ev.map(e => [e.id, v, e.kind, e.t, e.title, e.text, 1]));
+  ein('events', ev.map(e => [e.id, v, e.kind, e.t, e.title, e.text, 1, e.wert ?? null]));
   log(v, q.length, 'Beben,', ev.length, 'Ereignisse:', ev.filter(e => e.kind === 'schwarm').length, 'Schwärme');
 }
 async function tremor(v) {
   const st = Object.entries(VULKANE[v].stationen)[0], bins = [], z = Math.floor(jetzt / (5 * MIN)) * 5 * MIN - 5 * MIN;
   for (let t = z; t > z - 26 * STD; t -= 15 * MIN) bins.push(t);
   for (let t = z - 26 * STD; t > z - 7 * TAG; t -= STD) bins.push(t);
-  const r = await pool(bins, 5, async t => { const b = await (await Q.hole(Q.signalUrl(st[0], t - 5 * MIN, t))).arrayBuffer(); const x = b.byteLength && tremorRms(decodeMseed(b), st[1]); return x ? [v, st[0], t, Math.round(x * 1000) / 1000] : null; });
+  const r = await pool(bins, 5, async t => { const b = await (await Q.hole(Q.signalUrl(st[0], t - 5 * MIN, t))).arrayBuffer(); const x = b.byteLength && tremorRms(decodeMseed(b, 4), st[1]); return x ? [v, st[0], t, Math.round(x * 1000) / 1000] : null; });
   ein('tremor', r); log(v, r.length, 'von', bins.length, 'Tremorwerten');
 }
 async function hebung() {

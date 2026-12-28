@@ -2,7 +2,8 @@ import { VULKANE, TAG, STD } from './config.js';
 import * as A from './analyse.js';
 import { pruefeZugang, login } from './zugang.js';
 import { cron } from './cron.js';
-import { abonnieren, abmelden, testen } from './push.js';
+import { abonnieren, abmelden, testen, gespeichert } from './push.js';
+import { ausfaelle, leseJobs } from './ausfall.js';
 
 const json = (d, status = 200, h = {}) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...h } });
 const bild = b => new Response(b instanceof ArrayBuffer ? b : new Uint8Array(b), { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=604800, immutable' } });
@@ -19,7 +20,7 @@ export default {
       if (z) return z;
       if (req.method === 'POST') {
         if (req.headers.get('origin') !== u.origin) return json({ fehler: 'Herkunft abgelehnt' }, 403);
-        if (p[0] === 'push') return json(await ({ an: abonnieren, aus: abmelden, test: testen }[p[1]] || (() => ({ fehler: 'unbekannt' })))(env, await req.json()));
+        if (p[0] === 'push') return json(await ({ an: abonnieren, aus: abmelden, test: testen, stand: gespeichert }[p[1]] || (() => ({ fehler: 'unbekannt' })))(env, await req.json()));
         return json({ fehler: 'unbekannt' }, 404);
       }
       const bis = Math.min(+u.searchParams.get('bis') || Date.now(), Date.now());
@@ -44,11 +45,11 @@ export default {
 
 async function beben(env, v, h, bis) {
   const von = bis - h * STD;
-  const r = await alle(env.DB, 'SELECT id, t, depth, mag, level FROM quakes WHERE vulkan=? AND t>? AND t<=? ORDER BY t', v, von, bis);
+  const r = await alle(env.DB, 'SELECT id, t, lat, lon, depth, mag, level FROM quakes WHERE vulkan=? AND t>? AND t<=? ORDER BY t', v, von, bis);
   const m = await eins(env.DB, 'SELECT COUNT(*) n, MIN(t) a FROM quakes WHERE vulkan=? AND t>? AND t<=? AND mag IS NOT NULL', v, von - 28 * TAG, von);
   const tage = m.a ? (von - m.a) / TAG : 0;
   const q = r.filter(x => x.mag != null), auto = r.length - q.length;
-  return { von, bis, h, punkte: q.map(x => ({ t: x.t, v: x.mag, tiefe: x.depth, id: x.id })), analyse: A.bebenAnalyse(v, h, q, auto, tage >= 14 ? m.n / 28 * h / 24 : null) };
+  return { von, bis, h, punkte: q.map(x => ({ t: x.t, v: x.mag, tiefe: x.depth, lat: x.lat, lon: x.lon })), analyse: A.bebenAnalyse(v, h, q, auto, tage >= 14 ? m.n / 28 * h / 24 : null), ...A.bebenOrte(v, q) };
 }
 
 async function tremor(env, v, h, bis) {
@@ -74,7 +75,7 @@ async function waerme(env, v, h, bis) {
 async function hebung(env, v) {
   const p = await alle(env.DB, 'SELECT t, rate v, err, total, url FROM uplift WHERE vulkan=? ORDER BY t DESC LIMIT 60', v);
   p.reverse();
-  return { von: p[0]?.t ?? Date.now() - TAG, bis: p.at(-1)?.t ?? Date.now(), punkte: p, analyse: A.hebungAnalyse(p, [...p].reverse().find(x => x.total)) };
+  return { von: p[0]?.t ?? Date.now() - TAG, bis: p.at(-1)?.t ?? Date.now(), punkte: p, analyse: A.hebungAnalyse(p, [...p].reverse().find(x => x.total)), gesamt: A.gesamtAnalyse(p) };
 }
 
 async function kamera(env, v) {
@@ -94,14 +95,14 @@ async function archiv(env, v, id) {
 }
 
 async function uebersicht(env) {
-  const jetzt = Date.now(), db = env.DB;
+  const jetzt = Date.now(), db = env.DB, aus = ausfaelle(await leseJobs(db), jetzt);
   return Promise.all(Object.entries(VULKANE).map(async ([id, c]) => {
     const haupt = c.diagramme[0], hat = k => c.diagramme.includes(k);
     const [b, t, ereignisse, vona, h] = await Promise.all([
       haupt === 'beben' ? beben(env, id, c.stunden, jetzt) : null, hat('tremor') ? tremor(env, id, 24, jetzt) : null,
       alle(db, "SELECT e.id, e.kind, e.t, q.mag FROM events e LEFT JOIN quakes q ON q.vulkan=e.vulkan AND e.id = e.vulkan || '-beben-' || q.id WHERE e.vulkan=? AND e.t>?", id, jetzt - 7 * TAG),
       c.kamera ? eins(db, 'SELECT t, color, url FROM vona WHERE vulkan=? ORDER BY t DESC LIMIT 1', id) : null, hat('hebung') ? hebung(env, id) : null]);
-    const d = b || t, warnungen = A.warnungen(id, { ereignisse, vona, hebung: h?.punkte || [], faktor: t?.analyse.faktor || 0 }, jetzt);
+    const d = b || t, warnungen = A.warnungen(id, { ereignisse, vona, hebung: h?.punkte || [], faktor: t?.analyse.faktor || 0, ausfall: aus.filter(a => a.vulkane.includes(id)) }, jetzt);
     return { id, name: c.name, ort: c.ort, haupt, stufe: Math.max(0, ...warnungen.map(w => w.stufe)), titel: d.analyse.titel, unter: d.analyse.unter, von: d.von, bis: d.bis, punkte: d.punkte.map(p => ({ t: p.t, v: p.v })), warnungen };
   }));
 }

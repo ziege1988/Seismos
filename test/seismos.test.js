@@ -5,7 +5,9 @@ import { decodeMseed, tremorRms } from '../src/mseed.js';
 import { parseUplift } from '../src/pdf.js';
 import * as Q from '../src/quellen.js';
 import { schwaerme, auffaellig, waehleBilder } from '../src/regeln.js';
-import { bebenAnalyse, warnungen } from '../src/analyse.js';
+import { bebenAnalyse, bebenOrte, gesamtAnalyse, warnungen } from '../src/analyse.js';
+import { optionen, melden, ruhezeit } from '../src/optionen.js';
+import { ausfaelle } from '../src/ausfall.js';
 import { aufgabe } from '../src/cron.js';
 import { verschluessle, vapid, b64, unb64 } from '../src/push.js';
 
@@ -76,4 +78,37 @@ test('Warnmeldungen: akut vor erhöht, Grün warnt nicht', () => {
   assert.deepEqual(warnungen('etna', leer, j), []);
   const w = warnungen('stromboli', { ...leer, vona: { color: 'ORANGE', t: j, url: 'x' }, ereignisse: [{ id: 'a', kind: 'beben', t: j - 1000, mag: 3.4 }, { id: 'b', kind: 'beben', t: j - 2000, mag: 3.1 }] }, j);
   assert.deepEqual(w.map(x => x.stufe), [2, 1]); assert.match(w[0].titel, /3,4/); assert.match(w[0].text, /1 weiteres/);
+});
+
+test('miniSEED: gemitteltes Lesen gibt praktisch denselben Tremorwert', () => {
+  const a = decodeMseed(lade('stre.mseed')), b = decodeMseed(lade('stre.mseed'), 4);
+  assert.equal(b.rate, 25); assert.equal(b.samples.length, Math.floor(a.samples.length / 4));
+  assert.ok(Math.abs(b.samples[10] - (a.samples[40] + a.samples[41] + a.samples[42] + a.samples[43]) / 4) < 1e-6);
+  assert.ok(Math.abs(tremorRms(b, 1e9) / tremorRms(a, 1e9) - 1) < 0.05);
+});
+test('Push-Einstellungen: alte Auswahl bleibt, Unsinn wird ersetzt', () => {
+  const o = optionen(null, ['etna']);
+  assert.equal(o.vulkane.etna.an, true); assert.equal(o.vulkane.vesuv.an, false); assert.equal(o.vulkane.vesuv.beben, 2.5); assert.equal(o.ruhe.an, false);
+  const p = optionen({ vulkane: { etna: { an: true, beben: -5, tremor: 'x' } }, ruhe: { an: true, von: 99, bis: 6 } });
+  assert.deepEqual(p.vulkane.etna, { an: true, beben: 3, tremor: 3 }); assert.deepEqual(p.ruhe, { an: true, von: 22, bis: 6 });
+});
+test('Push: Schwelle, Nachstufung, Nachtruhe', () => {
+  const tags = Date.UTC(2026, 11, 28, 12), nachts = Date.UTC(2026, 11, 28, 1), o = optionen({ vulkane: { flegrei: { beben: 3.5 } }, ruhe: { an: true } });
+  const b = (wert, vulkan = 'flegrei') => ({ kind: 'beben', vulkan, wert });
+  assert.equal(melden(o, b(3.4), null, tags), false); assert.equal(melden(o, b(3.5), null, tags), true);
+  assert.equal(melden(o, b(3.6), 3.5, tags), false); assert.equal(melden(o, b(3.6), 3.2, tags), true);
+  assert.equal(melden(o, b(3.9), null, nachts), false); assert.equal(melden(o, b(4), null, nachts), true); assert.equal(melden(o, b(3, 'vesuv'), null, nachts), true);
+  assert.equal(melden(o, { kind: 'vona', vulkan: 'etna', farbe: 'RED' }, null, nachts), true); assert.equal(melden(o, { kind: 'vona', vulkan: 'etna', farbe: 'ORANGE' }, null, nachts), false);
+  assert.equal(melden(o, { kind: 'ausfall' }, null, tags), true); assert.equal(melden(optionen({ ausfall: false }), { kind: 'ausfall' }, null, tags), false);
+  assert.equal(ruhezeit(o, Date.UTC(2026, 11, 28, 21)), true); assert.equal(ruhezeit(o, Date.UTC(2026, 11, 28, 6)), false); // 22 und 7 Uhr Ortszeit
+});
+test('Datenausfall: veraltet, gestört, frisch, nie gelaufen', () => {
+  const j = 1e12, S = 36e5, r = ausfaelle({ 'beben-etna': { t: j - 4 * S, ok: true }, 'beben-vesuv': { t: j, ok: false, gut: j - 5 * S }, 'beben-flegrei': { t: j - 6e4, ok: true }, 'tremor-etna': { t: j, ok: false, gut: null } }, j);
+  assert.deepEqual(r.map(x => x.job).sort(), ['beben-etna', 'beben-vesuv']);
+  const w = warnungen('etna', { ereignisse: [], hebung: [], faktor: 0, ausfall: r.slice(0, 1) }, j); assert.equal(w[0].stufe, 0); assert.match(w[0].titel, /nicht aktuell/);
+});
+test('Bebenorte und Gesamthebung', () => {
+  const q = Array.from({ length: 24 }, (_, i) => ({ t: i, mag: 1, depth: i < 12 ? 3 : 1.5, lat: 40.827, lon: 14.139 + .05 })), o = bebenOrte('flegrei', q);
+  assert.match(o.tiefe.neben, /flacher/); assert.match(o.karte.haupt, /östlich von der Solfatara/); assert.equal(bebenOrte('etna', []).karte.kurz, 'Keine Einschätzung');
+  const T = 864e5, g = gesamtAnalyse([{ t: 0, total: 30 }, { t: 90 * T, total: 34.5 }]); assert.match(g.neben, /4,5 cm/); assert.equal(gesamtAnalyse([{ t: 0 }]), null);
 });

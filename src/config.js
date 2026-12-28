@@ -3,21 +3,21 @@ export const MIN = 60e3, STD = 36e5, TAG = 864e5;
 
 export const VULKANE = {
   flegrei: {
-    name: 'Campi Flegrei', ort: 'bei Neapel', lat: 40.827, lon: 14.139, km: 12,
+    name: 'Campi Flegrei', ort: 'bei Neapel', lat: 40.827, lon: 14.139, km: 12, bezug: 'der Solfatara',
     diagramme: ['beben', 'hebung'], beben: 'gossip', pushMag: 3, stunden: 24,
   },
   vesuv: {
-    name: 'Vesuv', ort: 'bei Neapel', gossip: 'vesuvio', lat: 40.821, lon: 14.426, km: 10,
+    name: 'Vesuv', ort: 'bei Neapel', gossip: 'vesuvio', lat: 40.821, lon: 14.426, km: 10, bezug: 'dem Krater',
     diagramme: ['beben'], beben: 'gossip', pushMag: 2.5, stunden: 168,
   },
   etna: {
-    name: 'Ätna', ort: 'Sizilien', lat: 37.751, lon: 14.994, km: 30,
+    name: 'Ätna', ort: 'Sizilien', lat: 37.751, lon: 14.994, km: 30, bezug: 'dem Gipfel',
     diagramme: ['beben', 'tremor', 'waerme', 'so2'], beben: 'fdsn', pushMag: 3, stunden: 720,
     stationen: { ECNE: 621200000, EMFS: 621200000 }, kamera: 'Emot', sicht: 'Emov', galerieAbstand: 120 * MIN, live: 'c6c70a03-e711-4eed-9835-1d02f5a5ec58',
     box: [37.6, 37.9, 14.8, 15.2],
   },
   stromboli: {
-    name: 'Stromboli', ort: 'Äolische Inseln', lat: 38.789, lon: 15.213, km: 20,
+    name: 'Stromboli', ort: 'Äolische Inseln', lat: 38.789, lon: 15.213, km: 20, bezug: 'der Insel',
     diagramme: ['tremor', 'waerme', 'beben'], beben: 'fdsn', pushMag: 3, stunden: 2160,
     stationen: { STRE: 1199520000, STRC: 1199520000 }, kamera: 'Sct', galerieAbstand: 30 * MIN, live: '8790a7a8-211c-4794-bcb2-41e24cd2e322',
     box: [38.75, 38.83, 15.15, 15.27],

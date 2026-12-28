@@ -1,17 +1,21 @@
 import { el, diagramm, funke, uhr, tag, lang } from '/chart.js';
 import { karte, tageswert } from '/so2.js';
+import { bebenkarte } from '/karte.js';
 
 const TAG = 864e5, app = document.getElementById('app'); let angemeldet = true;
 const V = {
-  flegrei: { name: 'Campi Flegrei', ort: 'bei Neapel', dia: ['beben', 'hebung'], h: 24, p: [.82, .3] },
-  vesuv: { name: 'Vesuv', ort: 'bei Neapel', dia: ['beben'], h: 168, p: [.78, .36] },
-  etna: { name: 'Ätna', ort: 'Sizilien', dia: ['beben', 'tremor', 'waerme', 'so2'], cam: true, h: 720, p: [.86, .26] },
-  stromboli: { name: 'Stromboli', ort: 'Äolische Inseln', dia: ['tremor', 'waerme', 'beben'], cam: true, h: 2160, p: [.76, .28] },
+  flegrei: { name: 'Campi Flegrei', ort: 'bei Neapel', dia: ['beben', 'hebung'], h: 24, p: [.82, .3], krater: { lat: 40.827, lon: 14.139, name: 'Solfatara' }, km: 9 },
+  vesuv: { name: 'Vesuv', ort: 'bei Neapel', dia: ['beben'], h: 168, p: [.78, .36], krater: { lat: 40.821, lon: 14.426, name: 'Vesuv' }, km: 9 },
+  etna: { name: 'Ätna', ort: 'Sizilien', dia: ['beben', 'tremor', 'waerme', 'so2'], cam: true, h: 720, p: [.86, .26], krater: { lat: 37.751, lon: 14.994, name: 'Ätna' }, km: 50 },
+  stromboli: { name: 'Stromboli', ort: 'Äolische Inseln', dia: ['tremor', 'waerme', 'beben'], cam: true, h: 2160, p: [.76, .28], krater: { lat: 38.789, lon: 15.213, name: 'Stromboli' }, km: 30 },
 };
 const K = { beben: 'Beben', hebung: 'Bodenhebung', tremor: 'Tremor', waerme: 'Wärme', so2: 'Schwefeldioxid' };
 const BEREICH = { diagramme: 'Diagramme', webcams: 'Webcams', archiv: 'Archiv' };
 const ZEIT = { beben: [[12, '12 Std.'], [24, '24 Std.'], [168, '7 Tage'], [720, '30 Tage'], [2160, '90 Tage']], tremor: [[12, '12 Std.'], [24, '24 Std.'], [168, '7 Tage']] };
 const STUFE = ['Keine Warnung', 'Erhöht', 'Akut'];
+const SICHT = { beben: [['staerke', 'Stärke'], ['tiefe', 'Tiefe'], ['karte', 'Karte']], hebung: [['monat', 'Pro Monat'], ['gesamt', 'Gesamt']] };
+/** Der wichtigste Grund steht direkt neben der Stufe. */
+const grund = k => { const w = k.warnungen[0]; return !w ? STUFE[0] : w.ausfall ? w.titel : `${STUFE[k.stufe]} · ${w.titel}`; };
 
 /** Baut Elemente; Texte landen immer als Text im Dokument, nie als HTML. */
 const h = (n, a = {}, ...k) => { const e = document.createElement(n); for (const [x, v] of Object.entries(a || {})) if (x.startsWith('on')) e.addEventListener(x.slice(2), v); else if (v === true) e.setAttribute(x, ''); else if (v != null && v !== false) e.setAttribute(x, v); e.append(...k.flat(Infinity).filter(x => x != null && x !== '')); return e; };
@@ -72,7 +76,7 @@ function anmelden() {
     h('img', { src: '/logo.svg', alt: 'Seismos' }), h('label', { for: 'code' }, 'Zugangscode'), i, h('button', { class: 'knopf' }, 'Öffnen'), f));
 }
 
-const warnfenster = (k, w) => fenster(k.name, w.titel, h('div', { class: 'stufe s' + w.stufe }, h('i'), STUFE[w.stufe]), h('div', { class: 'text' }, h('p', {}, w.text)),
+const warnfenster = (k, w) => fenster(k.name, w.titel, h('div', { class: 'stufe s' + w.stufe }, h('i'), w.ausfall ? 'Daten nicht aktuell' : STUFE[w.stufe]), h('div', { class: 'text' }, h('p', {}, w.text)),
   h('p', { class: 'quelle' }, w.url ? link(w.url, w.quelle) : w.quelle), h('a', { class: 'knopf', href: w.id ? '#/archiv/' + encodeURIComponent(w.id) : '#/' + k.id }, w.id ? 'Diagramm zum Ereignis' : `Zu ${k.name}`));
 
 async function start() {
@@ -80,8 +84,8 @@ async function start() {
   return [kopf(), h('div', { class: 'karten' }, d.map(k => h('a', { class: 'karte', href: '#/' + k.id },
     h('div', {}, h('h2', {}, k.name), h('div', { class: 'ort' }, k.ort)),
     h('div', { class: 'wert' }, h('b', {}, k.haupt === 'tremor' ? 'Tremor: ' + k.titel : k.titel), h('em', {}, k.unter)),
-    funke({ ...k, flaeche: k.haupt === 'tremor', max: k.haupt === 'beben' ? 3 : 0 }),
-    h('div', { class: 'stufe s' + k.stufe }, h('i'), STUFE[k.stufe])))),
+    h('div', { class: 'vorschau' }, h('small', {}, k.haupt === 'tremor' ? 'µm/s' : 'Magnitude'), funke({ ...k, flaeche: k.haupt === 'tremor', max: k.haupt === 'beben' ? 3 : 0 })),
+    h('div', { class: 'stufe s' + k.stufe }, h('i'), h('span', {}, grund(k)))))),
   h('section', { class: 'warnungen' }, h('h2', {}, 'Warnmeldungen'),
     d.filter(k => k.warnungen.length).sort((a, b) => b.stufe - a.stufe).map(k => h('article', { class: 'warnung w' + k.stufe }, h('h3', {}, h('a', { href: '#/' + k.id }, k.name)),
       k.warnungen.map(w => h('button', { class: 'meldung s' + w.stufe, 'aria-haspopup': 'dialog', onclick: () => warnfenster(k, w) }, h('i'), h('b', {}, w.titel))))),
@@ -102,7 +106,7 @@ function fenster(kicker, titel, ...inhalt) {
 /** Zwei schmale Zeilen unter jedem Diagramm, die Einzelheiten öffnen sich als Fenster. */
 const texte = (name, a, mehr = []) => h('div', { class: 'zeilen' },
   h('button', { 'aria-haspopup': 'dialog', onclick: () => fenster(name, 'Was du siehst', a.haupt && h('p', { class: 'kern' }, a.haupt), a.neben && h('p', { class: 'neben' }, a.neben), h('div', { class: 'text' }, a.bild.map(x => h('p', {}, x))), mehr) }, h('b', {}, 'Was du siehst')),
-  h('button', { 'aria-haspopup': 'dialog', onclick: () => fenster(name, 'Was zu erwarten ist', h('p', { class: 'kern' }, a.kurz + '.'), h('div', { class: 'text' }, h('p', {}, a.ausblick))) }, h('span', {}, 'Zu erwarten'), h('b', {}, a.kurz)));
+  h('button', { 'aria-haspopup': 'dialog', onclick: () => fenster(name, a.frage || 'Was zu erwarten ist', h('p', { class: 'kern' }, a.kurz + '.'), h('div', { class: 'text' }, h('p', {}, a.ausblick))) }, h('span', {}, a.frage || 'Zu erwarten'), h('b', {}, a.kurz)));
 const tabelle = (kopfz, z) => h('details', {}, h('summary', {}, 'Werte als Tabelle'), h('table', {}, h('tr', {}, kopfz.map(x => h('th', { scope: 'col' }, x))), z.map(r => h('tr', {}, r.map(x => h('td', {}, x))))));
 const link = (u, t) => h('a', { href: u, target: '_blank', rel: 'noopener' }, t);
 
@@ -115,14 +119,18 @@ async function vulkan(v, b) {
 /** Ein Diagramm mit Text. Jeder Abschnitt lädt für sich, ein Ausfall betrifft nur ihn. */
 async function abschnitt(v, kat, warten) {
   const box = h('section', { class: 'abschnitt', 'aria-label': K[kat] }, h('div', { class: 'kicker' }, K[kat]), h('p', { class: 'quelle' }, 'Wird geladen …'));
-  let std = kat === 'beben' ? V[v].h : 24, nr = 0;
+  let std = kat === 'beben' ? V[v].h : 24, nr = 0, sicht = SICHT[kat]?.[0][0], d;
+  const male = () => {
+    const zeit = ZEIT[kat] && h('div', { class: 'zeit', role: 'group', 'aria-label': 'Zeitraum ' + K[kat] }, ZEIT[kat].map(([x, t]) => h('button', { 'aria-pressed': String(x === std), onclick: () => { std = x; lade(); } }, t)));
+    const wahl = SICHT[kat] && (kat !== 'hebung' || d.gesamt) && h('div', { class: 'sicht', role: 'group', 'aria-label': 'Ansicht ' + K[kat] }, SICHT[kat].map(([x, t]) => h('button', { 'aria-pressed': String(x === sicht), onclick: () => { sicht = x; male(); } }, t)));
+    box.replaceChildren(...ansicht(v, kat, d, zeit, wahl, sicht).filter(x => x));
+  };
   const lade = async () => {
     const n = ++nr; box.querySelector('.dia')?.classList.add('laedt');
     try {
       if (kat === 'so2') return box.replaceChildren(...await so2(v));
-      const d = await api(`v/${v}/${kat}?h=${std}`); if (n !== nr) return;
-      const zeit = ZEIT[kat] && h('div', { class: 'zeit', role: 'group', 'aria-label': 'Zeitraum ' + K[kat] }, ZEIT[kat].map(([x, t]) => h('button', { 'aria-pressed': String(x === std), onclick: () => { std = x; lade(); } }, t)));
-      box.replaceChildren(...ansicht(v, kat, d, zeit).filter(x => x));
+      const r = await api(`v/${v}/${kat}?h=${std}`); if (n !== nr) return;
+      d = r; male();
     } catch (e) {
       if (e instanceof Anmeldung) return anmelden();
       box.replaceChildren(h('div', { class: 'kicker' }, K[kat]), h('p', { class: 'fehler' }, e.message), h('button', { class: 'knopf zwei', onclick: lade }, 'Erneut laden'));
@@ -132,14 +140,22 @@ async function abschnitt(v, kat, warten) {
   return box;
 }
 
-function ansicht(v, kat, d, zeit) {
+function ansicht(v, kat, d, zeit, wahl, sicht) {
   const a = d.analyse, P = d.punkte, bis = d.bis, von = d.von;
   const spanne = `${tag(von)}, ${uhr(von)} Uhr bis ${tag(bis)}, ${uhr(bis)} Uhr`;
   const t = titel(kat, a.titel, a.unter), O = 'Ortszeit in Italien';
   if (kat === 'beben') {
     const max = Math.max(...P.map(p => p.v)), g = v === 'flegrei' || v === 'vesuv';
-    return [...t, zeit, achse(g ? 'Magnitude (Md)' : 'Magnitude', O), diagramm({ von, bis, punkte: P, max: Math.max(3, Math.ceil(max)), schritt: 1, betont: p => p.v >= 3 || p.v === max, praefix: 'Magnitude ', tipp: p => p.tiefe == null ? '' : zahl(p.tiefe) + ' km tief', titel: `${a.titel} ${a.unter}` }),
-      texte(K[kat], a, [h('p', { class: 'quelle' }, `Eigene Auswertung · ${spanne}`, h('br'), g ? 'Vorläufige Daten · INGV, Osservatorio Vesuviano · GOSSIP' : 'Vorläufige Daten · INGV, Erdbebendienst (FDSN)'), tabelle(['Zeit', 'Tiefe', 'Magnitude'], [...P].reverse().slice(0, 150).map(p => [lang(p.t), p.tiefe == null ? '–' : zahl(p.tiefe) + ' km', zahl(p.v)]))])];
+    const info = [h('p', { class: 'quelle' }, `Eigene Auswertung · ${spanne}`, h('br'), g ? 'Vorläufige Daten · INGV, Osservatorio Vesuviano · GOSSIP' : 'Vorläufige Daten · INGV, Erdbebendienst (FDSN)'), tabelle(['Zeit', 'Tiefe', 'Magnitude'], [...P].reverse().slice(0, 150).map(p => [lang(p.t), p.tiefe == null ? '–' : zahl(p.tiefe) + ' km', zahl(p.v)]))];
+    if (sicht === 'tiefe') {
+      const T = P.filter(p => p.tiefe != null).map(p => ({ t: p.t, v: p.tiefe, mag: p.v })), top = T.reduce((x, p) => (!x || p.mag > x.mag ? p : x), null);
+      return [...t, wahl, zeit, achse('Tiefe (km)', O), diagramm({ von, bis, punkte: T, art: 'tiefe', max: 1, betont: p => p === top, marke: p => zahl(p.mag), kopf: p => `${zahl(p.v)} km tief`, tipp: p => `Magnitude ${zahl(p.mag)}`, titel: 'Tiefe der Beben' }), texte(K[kat], d.tiefe, info)];
+    }
+    if (sicht === 'karte') {
+      const m = bebenkarte({ punkte: P, ort: V[v].krater, km: V[v].km }), f = [m.ausserhalb && `${m.ausserhalb} liegen außerhalb des Ausschnitts`, m.ohneOrt && `${m.ohneOrt} haben keine Ortsangabe`].filter(Boolean).join(', ');
+      return [...t, wahl, zeit, achse('Orte der Beben', f ? '' : 'Punktgröße nach Stärke'), m.box, f && h('p', { class: 'quelle' }, f + '.'), texte(K[kat], d.karte, info)];
+    }
+    return [...t, wahl, zeit, achse(g ? 'Magnitude (Md)' : 'Magnitude', O), diagramm({ von, bis, punkte: P, max: Math.max(3, Math.ceil(max)), schritt: 1, betont: p => p.v >= 3 || p.v === max, praefix: 'Magnitude ', tipp: p => p.tiefe == null ? '' : zahl(p.tiefe) + ' km tief', titel: `${a.titel} ${a.unter}` }), texte(K[kat], a, info)];
   }
   if (kat === 'tremor') {
     const m = P.length ? Math.max(...P.map(p => p.v)) : 0;
@@ -152,7 +168,13 @@ function ansicht(v, kat, d, zeit) {
       texte(K[kat], a, [h('p', { class: 'quelle' }, 'Satelliten NOAA-20 und NOAA-21 · NASA FIRMS, vorläufig', h('br'), 'Aufzeichnung in Seismos seit 20. Dezember 2026'), tabelle(['Überflug', 'Punkte', 'MW'], [...P].reverse().map(p => [lang(p.t), p.n, zahl(p.v)]))])];
   }
   const l = P.at(-1);
-  return [...t, achse('Hebung (mm pro Monat)', 'Wochenbulletins'), diagramm({ von: von - 5 * TAG, bis: bis + 5 * TAG, punkte: P, max: 10, betont: p => p === l || p.v === Math.max(...P.map(q => q.v)) && p === P.find(q => q.v === p.v), stellen: 0, einheit: 'mm pro Monat', nurTag: true, tipp: p => `±${zahl(p.err, 0)} mm`, titel: 'Bodenhebung' }),
+  const pdf = [h('p', { class: 'quelle' }, 'INGV, Osservatorio Vesuviano · ', l && link(l.url, 'aktuelles Wochenbulletin (PDF)'))];
+  if (sicht === 'gesamt') {
+    const G = P.filter(p => p.total).map(p => ({ t: p.t, v: p.total })), q = d.gesamt;
+    return [...titel(kat, q.titel, q.unter), wahl, achse('Gesamthebung (cm)', 'Wochenbulletins'), diagramm({ von: G[0].t, bis: G.at(-1).t + 5 * TAG, punkte: G, art: 'flaeche', luecke: Infinity, betont: p => p === G.at(-1), einheit: 'cm', nurTag: true, titel: 'Gesamthebung seit Januar 2025' }),
+      texte(K[kat], { ...q, kurz: a.kurz, ausblick: a.ausblick }, [...pdf, tabelle(['Bulletin', 'cm'], [...G].reverse().map(p => [new Date(p.t).toLocaleDateString('de-DE'), zahl(p.v)]))])];
+  }
+  return [...t, wahl, achse('Hebung (mm pro Monat)', 'Wochenbulletins'), diagramm({ von: von - 5 * TAG, bis: bis + 5 * TAG, punkte: P, max: 10, betont: p => p === l || p.v === Math.max(...P.map(q => q.v)) && p === P.find(q => q.v === p.v), stellen: 0, einheit: 'mm pro Monat', nurTag: true, tipp: p => `±${zahl(p.err, 0)} mm`, titel: 'Bodenhebung' }),
       texte(K[kat], a, [h('p', { class: 'quelle' }, 'INGV, Osservatorio Vesuviano · ', l && link(l.url, 'aktuelles Wochenbulletin (PDF)')), tabelle(['Bulletin', 'Unsicherheit', 'mm pro Monat'], [...P].reverse().map(p => [new Date(p.t).toLocaleDateString('de-DE'), '±' + zahl(p.err, 0), zahl(p.v, 0)]))])];
 }
 
@@ -221,23 +243,32 @@ async function ereignis(id) {
 async function einstellungen() {
   const s = await api('stand'), installiert = matchMedia('(display-mode: standalone)').matches || navigator.standalone, kann = 'serviceWorker' in navigator && 'PushManager' in window;
   const st = h('p', { role: 'status', class: 'neben' }), reg = kann && await navigator.serviceWorker.ready, abo = reg && await reg.pushManager.getSubscription();
-  const wahl = JSON.parse(localStorage.getItem('vulkane') || 'null') || Object.keys(V);
-  const felder = h('div', { class: 'wahl' }, Object.entries(V).map(([k, x]) => h('label', {}, x.name, h('input', { type: 'checkbox', name: k, checked: wahl.includes(k) }))));
+  const { aktiv, opts: o } = await api('push/stand', { endpoint: abo?.endpoint });
+  const haken = (t, an, neu) => h('label', {}, t, h('input', { type: 'checkbox', checked: an, onchange: e => neu(e.target.checked) }));
+  const liste = (t, werte, ist, neu) => h('label', { class: 'unter' }, t, h('select', { onchange: e => neu(+e.target.value) }, werte.map(([w, n]) => h('option', { value: w, selected: w === ist }, n))));
+  const STAERKE = [2, 2.5, 3, 3.5, 4, 4.5].map(x => [x, 'ab ' + zahl(x)]), TREMOR = [[2, 'ab 2-fach'], [3, 'ab 3-fach'], [5, 'ab 5-fach'], [0, 'aus']], UHR = Array.from({ length: 24 }, (_, i) => [i, i + ' Uhr']);
+  const klapp = (an, ...k) => { const b = h('div', {}, k); b.hidden = !an; return b; };
+  const vulkane = Object.entries(o.vulkane).map(([k, x]) => {
+    const mehr = klapp(x.an, liste('Beben', STAERKE, x.beben, w => { x.beben = w; }), x.tremor != null && liste('Tremor', TREMOR, x.tremor, w => { x.tremor = w; }) || '');
+    return [haken(V[k].name, x.an, w => { x.an = w; mehr.hidden = !w; }), mehr];
+  });
+  const nacht = klapp(o.ruhe.an, liste('Von', UHR, o.ruhe.von, w => { o.ruhe.von = w; }), liste('Bis', UHR, o.ruhe.bis, w => { o.ruhe.bis = w; }), h('p', { class: 'quelle' }, 'Durch kommen nur Beben ab 4,0 (Vesuv ab 3,0), Tremor ab 5-fach und Flugwarnstufe Rot. Alles andere wird nicht nachgeholt, steht aber im Archiv.'));
+  const felder = h('div', { class: 'wahl' }, vulkane, h('h3', {}, 'Außerdem melden'), haken('Bebenschwärme', o.schwarm, w => { o.schwarm = w; }), haken('Flugwarnungen', o.vona, w => { o.vona = w; }), haken('Datenausfall über drei Stunden', o.ausfall, w => { o.ausfall = w; }),
+    h('h3', {}, 'Nachtruhe'), haken('Nachts nur starke Ereignisse', o.ruhe.an, w => { o.ruhe.an = w; nacht.hidden = !w; }), nacht);
   const an = async () => {
     try {
       if (await Notification.requestPermission() !== 'granted') { st.textContent = 'Mitteilungen sind in den iPhone-Einstellungen für Seismos gesperrt.'; return; }
-      const v = [...felder.querySelectorAll('input:checked')].map(i => i.name); localStorage.setItem('vulkane', JSON.stringify(v));
       const key = Uint8Array.from(atob(s.vapid.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
-      const r = await api('push/an', { abo: (await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })).toJSON(), vulkane: v });
+      const r = await api('push/an', { abo: (await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })).toJSON(), opts: o });
       st.textContent = r.ok ? 'Gespeichert. Push ist aktiv.' : r.fehler;
     } catch (e) { st.textContent = 'Das hat nicht geklappt: ' + e.message; }
   };
   const test = async () => { const a = await reg.pushManager.getSubscription(); const r = a ? await api('push/test', { endpoint: a.endpoint }) : { fehler: 'Push ist noch nicht aktiv.' }; st.textContent = r.ok ? 'Testnachricht ist unterwegs.' : r.fehler; };
   const aus = async () => { const a = await reg.pushManager.getSubscription(); if (a) { await api('push/aus', { endpoint: a.endpoint }); await a.unsubscribe(); } st.textContent = 'Push ist aus.'; };
-  return [kopf(), h('a', { class: 'zurueck', href: '#/' }, '‹ Alle Vulkane'), h('h1', {}, 'Einstellungen'), h('h2', {}, 'Push'), h('p', {}, 'Du bekommst eine Nachricht bei Beben ab Magnitude 3 (Vesuv ab 2,5), bei Bebenschwärmen, stark erhöhtem Tremor und neuen Flugwarnungen des INGV.'),
+  return [kopf(), h('a', { class: 'zurueck', href: '#/' }, '‹ Alle Vulkane'), h('h1', {}, 'Einstellungen'), h('h2', {}, 'Push'),
     !kann || !installiert && /iPhone|iPad/.test(navigator.userAgent) ? h('p', { class: 'kern' }, 'Öffne in Safari das Teilen-Menü und wähle „Zum Home-Bildschirm“. Starte Seismos danach von dort, dann kannst du Push einschalten.')
-      : !s.vapid ? h('p', { class: 'kern' }, 'Push ist auf dem Server noch nicht eingerichtet.') : [felder, h('button', { class: 'knopf', onclick: an }, abo ? 'Auswahl speichern' : 'Push einschalten'), h('button', { class: 'knopf zwei', onclick: test }, 'Testnachricht senden'), abo && h('button', { class: 'knopf zwei', onclick: aus }, 'Push ausschalten')], st,
-    h('h2', {}, 'Datenstand'), s.jobs.length ? h('table', {}, s.jobs.sort((a, b) => a.name.localeCompare(b.name)).map(j => h('tr', {}, h('td', {}, NAME(j.name)), h('td', {}, (j.ok ? '' : 'Störung · ') + lang(j.t))))) : h('p', {}, 'Noch kein automatischer Abruf gelaufen.')].flat();
+      : !s.vapid ? h('p', { class: 'kern' }, 'Push ist auf dem Server noch nicht eingerichtet.') : [felder, h('button', { class: 'knopf', onclick: an }, aktiv ? 'Speichern' : 'Push einschalten'), h('button', { class: 'knopf zwei', onclick: test }, 'Testnachricht senden'), abo && h('button', { class: 'knopf zwei', onclick: aus }, 'Push ausschalten')], st,
+    h('h2', {}, 'Datenstand'), s.jobs.length ? h('table', {}, s.jobs.sort((a, b) => a.name.localeCompare(b.name)).map(j => h('tr', {}, h('td', {}, NAME(j.name)), h('td', {}, (j.ok ? '' : 'Störung · ') + lang(j.t))))) : h('p', {}, 'Noch kein automatischer Abruf gelaufen.')].flat().filter(x => x);
 }
 const NAME = n => { const [a, b] = n.split('-'); return ({ beben: 'Beben', tremor: 'Tremor', kamera: 'Kamera', vona: 'Flugwarnungen', waerme: 'Wärme', hebung: 'Bodenhebung', aufnahmen: 'Archivbilder' }[a] || a) + (V[b] ? ' ' + V[b].name : b ? ' ' + b : ''); };
 

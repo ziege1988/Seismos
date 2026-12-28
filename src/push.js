@@ -1,5 +1,6 @@
 // Web Push ohne Zusatzdienst: VAPID (RFC 8292) und Verschlüsselung aes128gcm (RFC 8291).
 import { VULKANE } from './config.js';
+import { optionen, melden } from './optionen.js';
 const enc = new TextEncoder(), sub = crypto.subtle;
 export const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 export const unb64 = s => Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
@@ -33,21 +34,33 @@ async function sende(env, s, daten) {
   return r.status;
 }
 
-export async function melde(env, e) {
-  if (!env.VAPID_PRIVATE) return;
-  const { results } = await env.DB.prepare('SELECT * FROM subs').all();
-  for (const s of results) if (s.vulkane.split(',').includes(e.vulkan)) {
-    const st = await sende(env, s, { titel: `${VULKANE[e.vulkan].name}: ${e.title}`, text: e.text, id: e.id }).catch(x => x.message);
-    if (!(st >= 200 && st < 300)) console.error('Push fehlgeschlagen', st);
+/** Schickt ein Ereignis an alle Geräte, deren Einstellungen es zulassen. Gibt die Zahl der Zustellungen zurück. */
+export async function melde(env, e, vorher = null) {
+  if (!env.VAPID_PRIVATE) return 0;
+  const { results } = await env.DB.prepare('SELECT * FROM subs').all(); let n = 0;
+  for (const s of results) if (melden(liesOpts(s), e, vorher, Date.now())) {
+    const st = await sende(env, s, { titel: e.vulkan ? `${VULKANE[e.vulkan].name}: ${e.title}` : e.title, text: e.text, id: e.id }).catch(x => x.message);
+    if (st >= 200 && st < 300) n++; else console.error('Push fehlgeschlagen', st);
   }
+  return n;
+}
+const liesOpts = s => optionen(s.opts && JSON.parse(s.opts), s.vulkane.split(','));
+/** Niedrigste von einem Gerät gewünschte Schwelle, höchstens aber der Standard. */
+export async function schwelle(env, vulkan, art, standard) {
+  const { results } = await env.DB.prepare('SELECT vulkane, opts FROM subs').all();
+  return Math.min(standard, ...results.map(s => liesOpts(s).vulkane[vulkan]).filter(v => v.an && v[art] > 0).map(v => v[art]));
 }
 
 const erlaubt = h => /(^|\.)push\.apple\.com$|^fcm\.googleapis\.com$|(^|\.)push\.services\.mozilla\.com$|(^|\.)notify\.windows\.com$/.test(h);
 export async function abonnieren(env, d) {
-  const u = new URL(d.abo.endpoint), v = (d.vulkane || []).filter(x => Object.hasOwn(VULKANE, x));
+  const u = new URL(d.abo.endpoint), o = optionen(d.opts, d.vulkane), v = Object.keys(o.vulkane).filter(x => o.vulkane[x].an);
   if (u.protocol !== 'https:' || !erlaubt(u.hostname)) return { fehler: 'Unbekannter Push-Dienst' };
-  await env.DB.prepare('INSERT OR REPLACE INTO subs VALUES (?,?,?,?,?)').bind(u.href, d.abo.keys.p256dh, d.abo.keys.auth, v.join(','), Date.now()).run();
+  await env.DB.prepare('INSERT OR REPLACE INTO subs (endpoint, p256dh, auth, vulkane, created, opts) VALUES (?,?,?,?,?,?)').bind(u.href, d.abo.keys.p256dh, d.abo.keys.auth, v.join(','), Date.now(), JSON.stringify(o)).run();
   return { ok: true };
+}
+export async function gespeichert(env, d) {
+  const s = d.endpoint && await env.DB.prepare('SELECT vulkane, opts FROM subs WHERE endpoint=?').bind(d.endpoint).first();
+  return { aktiv: !!s, opts: s ? liesOpts(s) : optionen(null) };
 }
 export async function abmelden(env, d) { await env.DB.prepare('DELETE FROM subs WHERE endpoint=?').bind(d.endpoint).run(); return { ok: true }; }
 export async function testen(env, d) {

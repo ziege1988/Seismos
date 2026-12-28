@@ -7,7 +7,8 @@ import { pdfPageText, parseUplift } from './pdf.js';
 import { bebenEreignis, uhr } from './analyse.js';
 import { schwaerme, auffaellig, waehleBilder } from './regeln.js';
 import { tremorBasis } from './index.js';
-import { melde } from './push.js';
+import { melde, schwelle } from './push.js';
+import { ausfaelle, dauer, leseJobs } from './ausfall.js';
 
 export function aufgabe(t) {
   const m = Math.floor(t / MIN), s = m % 5, i = Math.floor(m / 5) % 12;
@@ -18,7 +19,7 @@ export function aufgabe(t) {
 export async function cron(env, t) {
   const name = aufgabe(t), [art, v] = name.split('-'), z = { t: Date.now(), ok: true };
   try { z.info = await { beben, tremor, kamera, vona, waerme, hebung, aufnahmen }[art](env, v, t); }
-  catch (e) { z.ok = false; z.info = String(e.message || e).slice(0, 200); console.error(name, e); }
+  catch (e) { const a = JSON.parse(await lies(env.DB, 'job:' + name) || 'null'); z.gut = a && (a.gut ?? (a.ok ? a.t : null)); z.ok = false; z.info = String(e.message || e).slice(0, 200); console.error(name, e); }
   await setze(env.DB, 'job:' + name, JSON.stringify(z));
 }
 
@@ -26,11 +27,23 @@ const lies = async (db, k) => (await db.prepare('SELECT v FROM state WHERE k=?')
 const setze = (db, k, v) => db.prepare('INSERT OR REPLACE INTO state VALUES (?,?)').bind(k, String(v)).run();
 const alle = async (db, sql, ...p) => (await db.prepare(sql).bind(...p).all()).results;
 
-/** Speichert ein Ereignis einmalig. Push nur, wenn es neu und jünger als sechs Stunden ist. */
-async function ereignis(env, e) {
-  const k = VULKANE[e.vulkan].kamera ? 0 : 1;
-  const r = await env.DB.prepare('INSERT OR IGNORE INTO events (id, vulkan, kind, t, title, text, captured) VALUES (?,?,?,?,?,?,?)').bind(e.id, e.vulkan, e.kind, e.t, e.title, e.text, k).run();
-  if (r.meta.changes && Date.now() - e.t < 6 * STD) await melde(env, e);
+/** Speichert ein Ereignis. Push nur, wenn es neu oder stärker als bisher gemeldet und noch frisch ist. */
+async function ereignis(env, e, frisch = Date.now() - e.t < 6 * STD) {
+  const db = env.DB, a = await db.prepare('SELECT wert FROM events WHERE id=?').bind(e.id).first(), w = e.wert ?? null;
+  if (!a) await db.prepare('INSERT INTO events (id, vulkan, kind, t, title, text, captured, wert) VALUES (?,?,?,?,?,?,?,?)').bind(e.id, e.vulkan, e.kind, e.t, e.title, e.text, VULKANE[e.vulkan].kamera ? 0 : 1, w).run();
+  else if (w == null || a.wert === w || e.kind === 'tremor' && a.wert > w) return;
+  else await db.prepare('UPDATE events SET title=?, text=?, wert=? WHERE id=?').bind(e.title, e.text, w, e.id).run();
+  if (frisch && !(a && a.wert == null)) await melde(env, e, a?.wert ?? null);
+}
+
+/** Meldet Quellen, die seit über drei Stunden schweigen, je Ausfall genau einmal. */
+async function pruefeAusfall(env) {
+  const alle = ausfaelle(await leseJobs(env.DB), Date.now()), l = alle.filter(a => a.alter > 3 * STD), alt = JSON.parse(await lies(env.DB, 'ausfall') || '{}');
+  if (l.some(a => alt[a.job] !== a.gut)) {
+    const text = l.map(a => `${a.name}${a.vulkane.length === 1 ? ' ' + VULKANE[a.vulkane[0]].name : ''} seit ${dauer(a.alter)}`).join(', ');
+    if (!await melde(env, { kind: 'ausfall', title: 'Daten nicht aktuell', text: `${text}. In dieser Zeit können Meldungen fehlen.` })) return;
+  } else if (Object.keys(alt).length === l.length) return;
+  await setze(env.DB, 'ausfall', JSON.stringify(Object.fromEntries(l.map(a => [a.job, a.gut]))));
 }
 
 async function beben(env, v) {
@@ -56,7 +69,8 @@ async function beben(env, v) {
   // Vom INGV zurückgezogene Meldungen entfernen, aber nie bei leerer Antwort.
   if (neu.length) for (const x of alt.values()) if (x.t > ab) st.push(db.prepare('DELETE FROM quakes WHERE vulkan=? AND id=?').bind(v, x.id));
   if (st.length) await db.batch(st);
-  for (const x of neu) if (x.mag >= c.pushMag && x.t > Date.now() - 2 * TAG) await ereignis(env, bebenEreignis(v, x));
+  const kand = neu.filter(x => x.mag >= 2 && x.t > Date.now() - 2 * TAG), ab2 = kand.length ? await schwelle(env, v, 'beben', c.pushMag) : 0;
+  for (const x of kand) if (x.mag >= ab2) await ereignis(env, bebenEreignis(v, x));
   const letzter = (await db.prepare("SELECT MAX(t) t FROM events WHERE vulkan=? AND kind='schwarm'").bind(v).first())?.t || 0;
   for (const e of schwaerme(v, neu.filter(x => x.t > Date.now() - 6 * STD), letzter)) await ereignis(env, e);
   if (etag) await setze(db, 'etag:' + v, etag);
@@ -68,13 +82,13 @@ async function tremor(env, v) {
   const bis = Math.floor(Date.now() / (5 * MIN)) * 5 * MIN - 5 * MIN, c = VULKANE[v];
   for (const [s, skala] of Object.entries(c.stationen)) {
     const b = await (await Q.hole(Q.signalUrl(s, bis - 2 * MIN, bis))).arrayBuffer();
-    const x = b.byteLength ? tremorRms(decodeMseed(b), skala) : null;
+    const x = b.byteLength ? tremorRms(decodeMseed(b, 4), skala) : null;
     if (!x) continue;
     await env.DB.prepare('INSERT OR REPLACE INTO tremor VALUES (?,?,?,?)').bind(v, s, bis, Math.round(x * 1000) / 1000).run();
     await tremorAlarm(env, v, s, bis);
     return `${s}: ${x.toFixed(2)} µm/s`;
   }
-  return 'keine Signale';
+  throw new Error('INGV liefert gerade keine Signale');
 }
 
 async function tremorAlarm(env, v, s, bis) {
@@ -86,11 +100,11 @@ async function tremorAlarm(env, v, s, bis) {
   }
   if (!b.w) return;
   const l = await alle(env.DB, 'SELECT rms FROM tremor WHERE vulkan=? AND station=? AND t>? ORDER BY t DESC', v, s, bis - TREMOR.bins * 5 * MIN);
-  if (l.length < TREMOR.bins || l.some(x => x.rms < TREMOR.faktor * b.w)) return;
-  const a = (await env.DB.prepare("SELECT MAX(t) t FROM events WHERE vulkan=? AND kind='tremor'").bind(v).first())?.t || 0;
-  if (bis - a < TREMOR.pause) return;
-  const f = (l[0].rms / b.w).toLocaleString('de-DE', { maximumFractionDigits: 1 });
-  await ereignis(env, { id: `${v}-tremor-${bis / 1000}`, vulkan: v, kind: 'tremor', t: bis, title: 'Tremor stark erhöht', text: `Seit mindestens 15 Minuten ${f}-fach über dem Üblichen (${uhr(bis)} Uhr Ortszeit). Kräftigere Ausbrüche sind möglich, sicher ist das nicht.` });
+  if (l.length < TREMOR.bins) return;
+  const f = Math.min(...l.map(x => x.rms)) / b.w;
+  if (f < TREMOR.erhoeht || f < await schwelle(env, v, 'tremor', TREMOR.faktor)) return;
+  const a = await env.DB.prepare("SELECT id, t FROM events WHERE vulkan=? AND kind='tremor' ORDER BY t DESC LIMIT 1").bind(v).first(), alt = a && bis - a.t < TREMOR.pause ? a : null;
+  await ereignis(env, { id: alt?.id || `${v}-tremor-${bis / 1000}`, vulkan: v, kind: 'tremor', t: alt?.t || bis, wert: Math.round(f * 10) / 10, title: f >= TREMOR.faktor ? 'Tremor stark erhöht' : 'Tremor erhöht', text: `Seit mindestens 15 Minuten ${f.toLocaleString('de-DE', { maximumFractionDigits: 1 })}-fach über dem Üblichen (${uhr(bis)} Uhr Ortszeit). Kräftigere Ausbrüche sind möglich, sicher ist das nicht.` }, true);
 }
 
 const FARBE = { GREEN: 'Grün', YELLOW: 'Gelb', ORANGE: 'Orange', RED: 'Rot' };
@@ -101,7 +115,7 @@ async function vona(env) {
     const r = await env.DB.prepare('INSERT OR IGNORE INTO vona VALUES (?,?,?,?)').bind(x.vulkan, x.t, x.color, x.url).run();
     if (!r.meta.changes) continue;
     n++;
-    if (x.t > Date.now() - 2 * TAG) await ereignis(env, { id: `${x.vulkan}-vona-${x.t / 1000}`, vulkan: x.vulkan, kind: 'vona', t: x.t, title: `Flugwarnstufe ${FARBE[x.color] || x.color}`, text: `Das INGV hat um ${uhr(x.t)} Uhr Ortszeit eine neue Meldung für die Luftfahrt veröffentlicht.` });
+    if (x.t > Date.now() - 2 * TAG) await ereignis(env, { id: `${x.vulkan}-vona-${x.t / 1000}`, vulkan: x.vulkan, kind: 'vona', farbe: x.color, t: x.t, title: `Flugwarnstufe ${FARBE[x.color] || x.color}`, text: `Das INGV hat um ${uhr(x.t)} Uhr Ortszeit eine neue Meldung für die Luftfahrt veröffentlicht.` });
   }
   return `${n} neu`;
 }
@@ -149,6 +163,7 @@ async function kamera(env, v) {
 
 /** Sichert zu einem Ereignis die Kamerabilder von 30 Minuten davor bis 30 Minuten danach. */
 async function aufnahmen(env) {
+  await pruefeAusfall(env);
   const e = await env.DB.prepare('SELECT id, vulkan, t FROM events WHERE captured=0 AND t<? ORDER BY t LIMIT 1').bind(Date.now() - 40 * MIN).first();
   if (!e) return 'nichts zu sichern';
   const cam = VULKANE[e.vulkan].kamera, st = [];

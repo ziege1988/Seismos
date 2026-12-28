@@ -1,4 +1,4 @@
 /*
-  Content-Security-Policy: default-src 'self'; img-src 'self' data: https://www.ct.ingv.it https://gibs.earthdata.nasa.gov; frame-src https://garr.tv; connect-src 'self' https://gibs.earthdata.nasa.gov; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'
+  Content-Security-Policy: default-src 'self'; img-src 'self' data: https://www.ct.ingv.it https://gibs.earthdata.nasa.gov https://tile.openstreetmap.org; frame-src https://garr.tv; connect-src 'self' https://gibs.earthdata.nasa.gov; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin

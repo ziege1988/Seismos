@@ -1,10 +1,10 @@
 // Liest miniSEED-Rohsignale (Steim1/2) und berechnet daraus die Tremorstärke.
 
-/** @returns {{rate:number, samples:Float64Array}} */
-export function decodeMseed(buf) {
+/** `teiler` mittelt je n Messwerte gleich beim Lesen. Das spart beim Filtern fast die ganze Rechenzeit.
+ *  @returns {{rate:number, samples:Float64Array}} */
+export function decodeMseed(buf, teiler = 1) {
   const dv = new DataView(buf);
-  const parts = [];
-  let total = 0, rate = 0, off = 0;
+  let z = null, rate = 0, off = 0;
   while (off + 64 <= buf.byteLength) {
     const n = dv.getUint16(off + 30);
     const rf = dv.getInt16(off + 32), rm = dv.getInt16(off + 34);
@@ -24,43 +24,36 @@ export function decodeMseed(buf) {
       if (enc !== 10 && enc !== 11) throw new Error('miniSEED-Kodierung ' + enc + ' nicht unterstützt');
       const r = (rf > 0 ? rf : -1 / rf) * (rm > 0 ? rm : rm < 0 ? -1 / rm : 1);
       rate ||= r;
-      const s = steim(dv, off + dataOff, off + len, n, enc === 11);
-      parts.push(s);
-      total += s.length;
+      z ||= { out: new Float64Array(Math.ceil(buf.byteLength * 7 / 4 / teiler)), j: 0, s: 0, c: 0, n: teiler };
+      steim(dv, off + dataOff, off + len, n, enc === 11, z);
     }
     off += len;
   }
-  const samples = new Float64Array(total);
-  let p = 0;
-  for (const s of parts) { samples.set(s, p); p += s.length; }
-  return { rate, samples };
+  return { rate: rate / teiler, samples: z ? z.out.subarray(0, z.j) : new Float64Array(0) };
 }
 
-function steim(dv, start, end, n, two) {
-  const out = new Int32Array(n);
-  const first = dv.getInt32(start + 4);
-  let i = 0, x = first;
-  const put = d => { if (i < n) { x = i === 0 ? first : (x + d) | 0; out[i++] = x; } };
+// Steim2: Bitbreite und Anzahl der Differenzen je Kennung (c, d)
+const BREITE = [[], [], [0, 30, 15, 10], [6, 5, 4, 0]], ANZAHL = [[], [], [0, 1, 2, 3], [5, 6, 7, 0]];
+function steim(dv, start, end, n, two, z) {
+  const out = z.out, t = z.n;
+  let x = dv.getInt32(start + 4), i = 0, s = z.s, c = z.c, j = z.j;
   for (let f = start; f + 64 <= end && i < n; f += 64) {
     const ctl = dv.getUint32(f);
-    for (let w = 1; w < 16; w++) {
-      if (f === start && w < 3) continue;
-      const c = (ctl >>> (30 - 2 * w)) & 3;
-      if (!c) continue;
+    for (let w = f === start ? 3 : 1; w < 16; w++) {
+      const k = (ctl >>> (30 - 2 * w)) & 3;
+      if (!k) continue;
       const v = dv.getInt32(f + 4 * w);
-      if (c === 1) { put(v >> 24); put((v << 8) >> 24); put((v << 16) >> 24); put((v << 24) >> 24); continue; }
-      if (!two) { if (c === 2) { put(v >> 16); put((v << 16) >> 16); } else put(v); continue; }
-      const d = v >>> 30;
-      if (c === 2) {
-        if (d === 1) put((v << 2) >> 2);
-        else if (d === 2) for (let k = 0; k < 2; k++) put((v << (2 + 15 * k)) >> 17);
-        else for (let k = 0; k < 3; k++) put((v << (2 + 10 * k)) >> 22);
-      } else if (d === 0) for (let k = 0; k < 5; k++) put((v << (2 + 6 * k)) >> 26);
-      else if (d === 1) for (let k = 0; k < 6; k++) put((v << (2 + 5 * k)) >> 27);
-      else for (let k = 0; k < 7; k++) put((v << (4 + 4 * k)) >> 28);
+      let b, m;
+      if (k === 1) { b = 8; m = 4; } else if (!two) { b = k === 2 ? 16 : 32; m = k === 2 ? 2 : 1; } else { b = BREITE[k][v >>> 30]; m = ANZAHL[k][v >>> 30]; }
+      const r = 32 - b;
+      for (let q = m - 1; q >= 0 && i < n; q--, i++) {
+        if (i) x = (x + ((v << (r - b * q)) >> r)) | 0; // die erste Differenz gehört zum vorigen Block
+        s += x;
+        if (++c === t) { out[j++] = s / t; s = 0; c = 0; }
+      }
     }
   }
-  return i === n ? out : out.subarray(0, i);
+  z.s = s; z.c = c; z.j = j;
 }
 
 function biquad(x, fs, f0, high) {
