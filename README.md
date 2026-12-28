@@ -4,6 +4,7 @@ Private Web-App fürs iPhone: Aktivität von Campi Flegrei, Vesuv, Ätna und Str
 
 - `public/` Oberfläche ohne Framework, Diagramme in `chart.js`
 - `src/` Cloudflare Worker: `quellen.js` (Abruf), `cron.js` (Zeitplan), `regeln.js` (Ereignisse), `analyse.js` (Texte), `push.js`
+- `tools/paket.mjs` packt `public/` beim Bau in den Worker (`src/worker.js`)
 - `migrations/` Datenbank (D1), jede Tabelle nach Vulkan getrennt
 - `tools/seed.mjs` lädt Vergangenheitsdaten
 

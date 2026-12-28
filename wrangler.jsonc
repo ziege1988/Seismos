@@ -1,9 +1,13 @@
 {
   "name": "seismos",
-  "main": "src/index.js",
+  "main": "src/worker.js",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
-  "d1_databases": [{ "binding": "DB", "database_name": "seismos", "database_id": "WIRD-BEIM-EINRICHTEN-GESETZT", "migrations_dir": "migrations" }],
+  "build": { "command": "node tools/paket.mjs", "watch_dir": "public" },
+  "rules": [{ "type": "Data", "globs": ["**/*.bin"], "fallthrough": false }],
+  "d1_databases": [{ "binding": "DB", "database_name": "seismos", "database_id": "37b446ef-d175-40f3-8713-697bdf8aa1d4", "migrations_dir": "migrations" }],
   "triggers": { "crons": ["* * * * *"] },
+  "vars": { "VAPID_PUBLIC": "BMd9XxRBWu7CFwS9wGakcLdrVwR-oYM9_Z2NNctlhCpJsvefPnceXIHVWxbbmQbYcdu0yy2b52L-08OXsQTfTEM", "VAPID_SUBJECT": "https://seismos.ziege-machmaeh.workers.dev" },
+  "workers_dev": true,
+  "preview_urls": false,
   "observability": { "enabled": true }
 }
