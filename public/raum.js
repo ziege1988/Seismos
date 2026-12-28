@@ -15,10 +15,12 @@ function kamera(yaw, pitch, zoom, ratio, mitte) {
 }
 const GEL = [`attribute vec3 p; attribute vec3 n; uniform mat4 m; varying vec3 vn; varying vec2 uv; varying float vh; uniform float hz;
 void main(){ gl_Position = m*vec4(p,1.); vn=n; uv=p.xy*.5+.5; vh=p.z/hz; }`,
-`precision mediump float; varying vec3 vn; varying vec2 uv; varying float vh; uniform sampler2D karte; uniform float da, deck;
+`precision mediump float; varying vec3 vn; varying vec2 uv; varying float vh; uniform sampler2D karte; uniform float da, deck, seen;
 void main(){ float l=.5+.6*max(0.,dot(normalize(vn),normalize(vec3(-.55,.45,.7)))); float k=1.-dot(texture2D(karte,uv).rgb,vec3(.333));
  float st=1.-normalize(vn).z; vec3 land=mix(mix(vec3(.36,.46,.25),vec3(.50,.50,.30),smoothstep(0.,.45,vh)),vec3(.56,.42,.34),smoothstep(.45,.95,vh)); land=mix(land,vec3(.42,.36,.29),smoothstep(.25,.7,st)*.6); vec3 c=land*l; c=mix(c,vec3(.93,.88,.80),da*smoothstep(.12,.75,k)*.7);
- if(vh<.0005) c=mix(vec3(.12,.36,.55),vec3(.6,.7,.9),da*smoothstep(.35,.8,k)*.5); gl_FragColor=vec4(c*deck,deck); }`];
+ if(vh<.0005) c=mix(vec3(.12,.36,.55),vec3(.6,.7,.9),da*smoothstep(.35,.8,k)*.5);
+ vec3 f=texture2D(karte,uv).rgb, g=texture2D(karte,uv,3.).rgb; float see=da*seen*step(.0005,vh)*max(smoothstep(.09,.17,f.b-f.r)*smoothstep(.55,.7,f.g),smoothstep(.09,.13,g.b-g.r)); // Seen und Flüsse: Wasserfarbe der OpenStreetMap-Karte, damit stimmt der Umriss
+ float hoch=smoothstep(.01,.06,vh); c=mix(c,mix(vec3(.12,.36,.55),vec3(.20,.56,.82),hoch),see); float o=mix(deck,.92,see*hoch); gl_FragColor=vec4(c*o,o); }`];
 const WAN = [`attribute vec4 p; uniform mat4 m; varying vec2 t; void main(){ gl_Position=m*vec4(p.xyz,1.); t=p.zw; }`,
 `precision highp float; varying vec2 t; uniform vec3 c[${SCHICHT.length}]; uniform float tief; float z(vec2 p){ return fract(sin(dot(p,vec2(12.99,78.23)))*43758.5); }
 float r(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(z(i),z(i+vec2(1,0)),f.x),mix(z(i+vec2(0,1)),z(i+vec2(1,1)),f.x),f.y); }
@@ -116,7 +118,7 @@ export async function raumkarte({ vulkan, punkte, ort, km, magma }) {
   if (magma) { const M = MAGMA[vulkan]; schilder.push(schild(`Erdmantel, ab etwa ${M.moho} km`, 0, 0, -(M.moho + unten) / 2 * kz, 'glut')); if (M.ohneForm) schilder.push(schild(M.ohneForm.name, 0, 0, -M.ohneForm.tief * kz, 'glut')); }
   const tiefen = [0, ...marken].map(z => ({ ...schild(de(z, z % 1 ? 1 : 0) + ' km', 0, 0, -z * kz, 'tiefe'), z: -z * kz }));
   box.append(tip, zurueck, auf, osm); let gross = false;
-  const klein = { yaw: -.42, pitch: .24, zoom: 1.06 }, hochkant = { yaw: -.42, pitch: .3, zoom: 1.22 }; let start = klein; const b = blick[vulkan] ||= { ...klein };
+  const steil = vulkan === 'laach' ? .26 : 0, klein = { yaw: -.42, pitch: .24 + steil, zoom: 1.06 }, hochkant = { yaw: -.42, pitch: .3 + steil, zoom: 1.22 }; /* Laacher See steiler, sonst verdeckt der Kraterrand das Wasser */ let start = klein; const b = blick[vulkan] ||= { ...klein };
 
   const gl = c.getContext('webgl', { antialias: true, alpha: true, premultipliedAlpha: true }); if (!gl) throw new Error('Dieses Gerät kann die 3D-Ansicht nicht darstellen.');
   vorige?.(); vorige = () => gl.getExtension('WEBGL_lose_context')?.loseContext();
@@ -157,7 +159,7 @@ export async function raumkarte({ vulkan, punkte, ort, km, magma }) {
     }
     gl.useProgram(X.pkt.p); gl.bindBuffer(gl.ARRAY_BUFFER, X.bp); l = [attr(X.pkt, 'p', 4, 5, 0), attr(X.pkt, 'a', 1, 5, 4)]; gl.uniformMatrix4fv(X.pkt.u('m'), false, mvpN); gl.uniform1f(X.pkt.u('q'), q * 5.2 * Math.sqrt(b.zoom)); gl.drawArrays(gl.POINTS, 0, ordnung.length); frei(l);
     // Gelände zuletzt und durchscheinend: erst nur Tiefe, dann Farbe, damit sich Hänge nicht doppelt überlagern
-    gl.useProgram(X.gel.p); gl.bindBuffer(gl.ARRAY_BUFFER, X.bg); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, X.ig); l = [attr(X.gel, 'p', 3, 6, 0), attr(X.gel, 'n', 3, 6, 3)]; gl.uniformMatrix4fv(X.gel.u('m'), false, mvpN); gl.uniform1f(X.gel.u('hz'), gipfel * kh); gl.uniform1f(X.gel.u('da'), bild ? 1 : 0); gl.uniform1f(X.gel.u('deck'), magma ? .56 : .62);
+    gl.useProgram(X.gel.p); gl.bindBuffer(gl.ARRAY_BUFFER, X.bg); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, X.ig); l = [attr(X.gel, 'p', 3, 6, 0), attr(X.gel, 'n', 3, 6, 3)]; gl.uniformMatrix4fv(X.gel.u('m'), false, mvpN); gl.uniform1f(X.gel.u('hz'), gipfel * kh); gl.uniform1f(X.gel.u('da'), bild ? 1 : 0); gl.uniform1f(X.gel.u('deck'), magma ? .56 : .62); gl.uniform1f(X.gel.u('seen'), vulkan === 'stromboli' ? 0 : 1);
     gl.bindTexture(gl.TEXTURE_2D, X.tex); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.colorMask(false, false, false, false); gl.drawElements(gl.TRIANGLES, ix.length, gl.UNSIGNED_SHORT, 0); gl.colorMask(true, true, true, true); gl.drawElements(gl.TRIANGLES, ix.length, gl.UNSIGNED_SHORT, 0); frei(l);
     // Beschriftung als HTML, bleibt dadurch beim Zoomen scharf
     const setze = (e, p) => { const [x, y] = aufBild(p); e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`; };
