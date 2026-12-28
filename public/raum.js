@@ -1,6 +1,6 @@
 // 3D-Ansicht: Gelände mit Kartenbild, darunter Beben und vermutete Magmaspeicher. Reines WebGL, ohne Bibliothek.
 import { lang, schritt } from '/chart.js';
-import { MAGMA, koerperdaten, magmaTiefe } from '/magma.js';
+import { MAGMA, koerperdaten, magmaTiefe, SCHICHT, rand, dicke, schlote, windung } from '/magma.js';
 const de = (n, d = 1) => n.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
 const h = (n, c, t) => { const e = document.createElement(n); if (c) e.className = c; if (t != null) e.textContent = t; return e; };
 const blick = {}; let vorige = null; // Blickwinkel bleibt beim Wechsel des Zeitraums erhalten
@@ -17,25 +17,38 @@ const GEL = [`attribute vec3 p; attribute vec3 n; uniform mat4 m; varying vec3 v
 void main(){ gl_Position = m*vec4(p,1.); vn=n; uv=p.xy*.5+.5; vh=p.z/hz; }`,
 `precision mediump float; varying vec3 vn; varying vec2 uv; varying float vh; uniform sampler2D karte; uniform float da, deck;
 void main(){ float l=.5+.6*max(0.,dot(normalize(vn),normalize(vec3(-.55,.45,.7)))); float k=1.-dot(texture2D(karte,uv).rgb,vec3(.333));
- vec3 land=mix(vec3(.25,.20,.36),vec3(.78,.50,.38),clamp(vh,0.,1.)); vec3 c=land*l; c=mix(c,vec3(.86,.85,.95),da*smoothstep(.12,.75,k)*.75);
- if(vh<.0005) c=mix(vec3(.20,.36,.62),vec3(.6,.7,.9),da*smoothstep(.35,.8,k)*.5); gl_FragColor=vec4(c*deck,deck); }`];
+ float st=1.-normalize(vn).z; vec3 land=mix(mix(vec3(.36,.46,.25),vec3(.50,.50,.30),smoothstep(0.,.45,vh)),vec3(.56,.42,.34),smoothstep(.45,.95,vh)); land=mix(land,vec3(.42,.36,.29),smoothstep(.25,.7,st)*.6); vec3 c=land*l; c=mix(c,vec3(.93,.88,.80),da*smoothstep(.12,.75,k)*.7);
+ if(vh<.0005) c=mix(vec3(.12,.36,.55),vec3(.6,.7,.9),da*smoothstep(.35,.8,k)*.5); gl_FragColor=vec4(c*deck,deck); }`];
+const WAN = [`attribute vec4 p; uniform mat4 m; varying vec2 t; void main(){ gl_Position=m*vec4(p.xyz,1.); t=p.zw; }`,
+`precision highp float; varying vec2 t; uniform vec3 c[${SCHICHT.length}]; uniform float tief; float z(vec2 p){ return fract(sin(dot(p,vec2(12.99,78.23)))*43758.5); }
+float r(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(z(i),z(i+vec2(1,0)),f.x),mix(z(i+vec2(0,1)),z(i+vec2(1,1)),f.x),f.y); }
+void main(){ float u=t.y, d=-t.x/tief, n=${SCHICHT.length}.; vec3 f=c[0]; float linie=0.; // Gesteinsschichten, Illustration
+ for(int k=1;k<${SCHICHT.length};k++){ float K=float(k), g=K/n+.016*sin(u*3.1+K*1.7)+.009*sin(u*7.3+K*2.6); if(d>g) f=c[k]; linie=max(linie,1.-smoothstep(0.,.006,abs(d-g))); }
+ float fein=sin((d+.012*sin(u*5.)+.006*r(vec2(u*9.,d*30.)))*n*22.); f*=.86+.10*r(vec2(u*26.,d*70.))+.06*fein; f=mix(f,vec3(.09,.07,.11),linie*.7);
+ f*=mix(1.12,.74,clamp(d,0.,1.)); gl_FragColor=vec4(f,1.); }`];
 const PKT = [`attribute vec4 p; attribute float a; uniform mat4 m; uniform float q; varying float va; void main(){ gl_Position=m*vec4(p.xyz,1.); gl_PointSize=p.w*q/gl_Position.w; va=a; }`,
 `precision mediump float; varying float va; void main(){ float r=length(gl_PointCoord-.5)*2.; if(r>1.) discard;
  if(va>1.5){ float g=pow(1.-r,1.6); vec4 c=vec4(vec3(.93,.54,.30)*g*.95,g*.95); if(r<.24) c=vec4(.96,.80,.57,1.); gl_FragColor=c; }
  else { vec3 c=mix(vec3(.84,.86,1.),vec3(.07,.09,.2),smoothstep(.72,.95,r)); float o=va*(1.-smoothstep(.92,1.,r)); gl_FragColor=vec4(c*o,o); } }`];
-const MAG = [`attribute vec3 p, n; uniform mat4 m; varying vec3 vn, vp; void main(){ gl_Position=m*vec4(p,1.); vn=n; vp=p; }`,
-`precision highp float; varying vec3 vn, vp; uniform vec3 auge, licht;
+const MAG = [`attribute vec3 p, n; attribute float k; uniform mat4 m; varying vec3 vn, vp; varying float kern; void main(){ gl_Position=m*vec4(p,1.); vn=n; vp=p; kern=k; }`,
+`precision highp float; varying vec3 vn, vp; varying float kern; uniform vec3 auge, licht;
 float z(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
 float r(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(mix(z(i),z(i+vec3(1,0,0)),f.x),mix(z(i+vec3(0,1,0)),z(i+vec3(1,1,0)),f.x),f.y),mix(mix(z(i+vec3(0,0,1)),z(i+vec3(1,0,1)),f.x),mix(z(i+vec3(0,1,1)),z(i+vec3(1,1,1)),f.x),f.y),f.z); }
 float w(vec3 p){ return r(p)*.55+r(p*2.1+7.)*.3+r(p*4.3+3.)*.15; }
 void main(){ vec3 q=vp*4.5+40.; float a=w(q), b=w(q*1.3+a*1.8+11.), glut=pow(1.-abs(2.*b-1.),7.)*smoothstep(.35,.7,a); // helle Adern in dunkler Kruste, reine Oberfläche ohne Messwert
  vec3 n=normalize(vn+(vec3(r(q*2.4),r(q*2.4+19.),r(q*2.4+37.))-.5)*.45); float d=max(0.,dot(n,licht)), v=max(0.,dot(normalize(vn),auge));
- vec3 c=mix(vec3(.30,.07,.06),vec3(.74,.23,.09),a*1.1)*(.32+.95*d); c+=mix(vec3(.95,.28,.05),vec3(1.,.78,.36),glut)*glut*(.25+.35*v); c+=vec3(1.,.55,.3)*pow(1.-v,3.)*.16;
+ vec3 c=mix(vec3(.30,.07,.06),vec3(.74,.23,.09),a*1.1)*(.32+.95*d); c+=mix(vec3(.95,.28,.05),vec3(1.,.78,.36),glut)*glut*(.25+.35*v); c+=vec3(1.,.42,.08)*(1.-kern)*.10; c=mix(c,vec3(1.,.66,.20)*(.8+.35*a),kern*(.45+.45*b)); c+=vec3(1.,.4,.1)*pow(1.-v,3.)*.3;
  gl_FragColor=vec4(c,1.)*mix(.72,.97,smoothstep(0.,.4,v)); }`];
 /** Geschlossener Körper als Netz mit Normalen. Was über den Ausschnitt hinausreicht, wird an dessen Rand glatt abgeschnitten. */
 function koerper(t, R, kz) {
-  const A = 64, B = 32, p = [], ix = [], rx = t.r / R, m = -(t.von + t.bis) / 2 * kz, rz = (t.bis - t.von) / 2 * kz;
-  for (let j = 0; j <= B; j++) for (let i = 0; i <= A; i++) { const a = j / B * Math.PI, f = i / A * 2 * Math.PI, k = x => Math.max(-1, Math.min(1, x)); p.push([k(rx * Math.sin(a) * Math.cos(f)), k(rx * Math.sin(a) * Math.sin(f)), m + rz * Math.cos(a)]); if (j < B && i < A) { const q = j * (A + 1) + i; ix.push([q, q + A + 1, q + 1], [q + 1, q + A + 1, q + A + 2]); } }
+  const A = 72, B = 18, p = [], ix = [], m = -(t.von + t.bis) / 2 * kz, rz = (t.bis - t.von) / 2 * kz, k = x => Math.max(-1, Math.min(1, x));
+  for (const o of [1, -1]) { const s = p.length; for (let j = 0; j <= B; j++) for (let i = 0; i <= A; i++) { const w = i / A * 2 * Math.PI, r = Math.sin(j / B * Math.PI / 2), q = t.r / R * r * (1 + (rand(w) - 1) * r), h = dicke(r) * (1 + .1 * Math.sin(w * 3 + r * 6) * r); p.push([k(q * Math.cos(w)), k(q * Math.sin(w)), m + o * rz * h, 1 - r]); if (j < B && i < A) { const a = s + j * (A + 1) + i, b = a + A + 1; ix.push(...(o > 0 ? [[a, b, a + 1], [a + 1, b, b + 1]] : [[a, a + 1, b], [a + 1, b + 1, b]])); } } }
+  return netz(p, ix);
+}
+/** Gewundener Schlot von unten nach oben, Höhen im Bildmaß. spitz = läuft oben aus. */
+function rohr(z0, z1, dick, spitz) {
+  const A = 14, B = 40, p = [], ix = [];
+  for (let j = 0; j <= B; j++) { const f = j / B, z = z0 + (z1 - z0) * f, e = Math.sin(f * Math.PI) * .035, r = dick * (spitz ? 1 - .92 * f : 1), x = windung(z * 7) * e, y = windung(z * 7 + 3) * e; for (let i = 0; i <= A; i++) { const w = i / A * 2 * Math.PI; p.push([x + r * Math.cos(w), y + r * Math.sin(w), z, .8]); if (j < B && i < A) { const a = j * (A + 1) + i, b = a + A + 1; ix.push([a, a + 1, b], [a + 1, b + 1, b]); } } }
   return netz(p, ix);
 }
 /** Gemessener Körper aus public/koerper/, am Rand des Ausschnitts abgeschnitten. */
@@ -47,9 +60,9 @@ function ausMessung(f, R, kz) {
 }
 /** Dreiecke mit eigenen Ecken; Normalen werden nur zwischen ähnlich geneigten Nachbarflächen gemittelt, Schnittkanten bleiben scharf. */
 function netz(p, ix) {
-  const key = q => q.map(x => Math.round(x * 4096)).join(), an = new Map(), fl = [];
+  const key = q => q.slice(0, 3).map(x => Math.round(x * 4096)).join(), an = new Map(), fl = [];
   for (const d of ix) { const [a, b, c] = d.map(i => p[i]), u = b.map((x, i) => x - a[i]), v = c.map((x, i) => x - a[i]), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n); if (l < 1e-9) continue; const f = { e: [a, b, c], n, l }; fl.push(f); for (const q of f.e) { const k = key(q); an.has(k) ? an.get(k).push(f) : an.set(k, [f]); } }
-  return new Float32Array(fl.flatMap(f => f.e.flatMap(q => { const s = [0, 0, 0]; for (const g of an.get(key(q))) if ((g.n[0] * f.n[0] + g.n[1] * f.n[1] + g.n[2] * f.n[2]) / (g.l * f.l) > .5) for (let i = 0; i < 3; i++) s[i] += g.n[i]; const l = Math.hypot(...s) || 1; return [...q, s[0] / l, s[1] / l, s[2] / l]; })));
+  return new Float32Array(fl.flatMap(f => f.e.flatMap(q => { const s = [0, 0, 0]; for (const g of an.get(key(q))) if ((g.n[0] * f.n[0] + g.n[1] * f.n[1] + g.n[2] * f.n[2]) / (g.l * f.l) > .5) for (let i = 0; i < 3; i++) s[i] += g.n[i]; const l = Math.hypot(...s) || 1; return [q[0], q[1], q[2], s[0] / l, s[1] / l, s[2] / l, q[3] || 0]; })));
 }
 const LIN = [`attribute vec3 p; uniform mat4 m; void main(){ gl_Position=m*vec4(p,1.); }`, `precision mediump float; uniform vec4 f; void main(){ gl_FragColor=vec4(f.rgb*f.a,f.a); }`];
 
@@ -72,13 +85,16 @@ export async function raumkarte({ vulkan, punkte, ort, km, magma }) {
   const kh = Math.max(.13 / gipfel, Math.min(.42 / gipfel, 1 / R)), massstab = Math.abs(kh * R - 1) < .1 && Math.abs(kz * R - 1) < .1;
   const gel = new Float32Array(N * N * 6), ix = new Uint16Array((N - 1) * (N - 1) * 6), an = (i, j) => H[Math.max(0, Math.min(N - 1, j)) * N + Math.max(0, Math.min(N - 1, i))] * kh;
   for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++) { gel.set([i / (N - 1) * 2 - 1, j / (N - 1) * 2 - 1, an(i, j), (an(i - 1, j) - an(i + 1, j)) * N / 4, (an(i, j - 1) - an(i, j + 1)) * N / 4, 1], (j * N + i) * 6); if (i < N - 1 && j < N - 1) { const a = j * N + i; ix.set([a, a + 1, a + N, a + 1, a + N + 1, a + N], k); k += 6; } }
+  // Vier Seitenwände bis zur Geländekante und der Boden. Gezeichnet werden nur die hinteren, vorn bleibt der Block offen.
+  const W4 = [[0, -1], [1, 0], [0, 1], [-1, 0]], waende = new Float32Array(W4.flatMap(([a, b], s) => Array.from({ length: N }, (_, i) => { const u = i / (N - 1) * 2 - 1, x = a || u, y = b || u, h = an(Math.round((x + 1) / 2 * (N - 1)), Math.round((y + 1) / 2 * (N - 1))), w = x + y * 2.3; return [x, y, h, w, x, y, -unten * kz, w]; }).flat()).concat([-1, -1, 1, -1, -1, 1, 1, 1].flatMap((x, i, l) => i % 2 ? [] : [x, l[i + 1], -unten * kz, x + l[i + 1] * 2.3])));
   const top = drin.reduce((a, q) => (!a || q.p.v > a.p.v ? q : a), null), ordnung = [...drin.filter(q => q !== top), ...(top ? [top] : [])];
   const ort3 = q => [q.x / R, q.y / R, -q.z * kz], pkt = new Float32Array(ordnung.flatMap(q => [...ort3(q), q === top ? 46 : 5 + Math.max(0, q.p.v) * 4, q === top ? 2 : drin.length > 150 ? .6 : .85]));
   // Rahmen: Bodenquadrat, Kanten und je Tiefenmarke ein Ring
   const ring = z => { const e = [[-1, -1], [1, -1], [1, 1], [-1, 1]]; return e.flatMap((a, i) => [...a, z, ...e[(i + 1) % 4], z]); }, B = -unten * kz, marken = []; for (let z = s; z <= unten + 1e-9; z += s) marken.push(z);
   const lin = new Float32Array([...ring(B), ...ring(0), ...[[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(e => [...e, 0, ...e, B]), ...marken.slice(0, -1).flatMap(z => ring(-z * kz)), ...(top ? [...ort3(top).slice(0, 2), 0, ...ort3(top)] : [])]), fest = 24;
-  const glut = magma ? MAGMA[vulkan].teile.map(t => { const d = koerper(t, R, kz); return { d, n: d.length / 6 }; }) : [];
-  if (form) { const d = ausMessung(form, R, kz); glut.push({ d, n: d.length / 6 }); }
+  const glut = magma ? MAGMA[vulkan].teile.map(t => { const d = koerper(t, R, kz); return { d, n: d.length / 7 }; }) : [];
+  if (magma) for (const [a, o] of schlote(vulkan, unten)) { const oben = o == null ? hoehe(0, 0) * kh : -o * kz, d = rohr(-Math.min(a, unten) * kz, oben, .017, o != null && !MAGMA[vulkan].teile.some(t => o >= t.von)); glut.push({ d, n: d.length / 7 }); }
+  if (form) { const d = ausMessung(form, R, kz); glut.push({ d, n: d.length / 7 }); }
 
   const box = h('div', 'raum'), c = h('canvas'), tip = h('div', 'tipp'), zurueck = h('button', 'heim', 'Zurücksetzen'), auf = h('button', 'auf', 'Groß öffnen'), osm = h('a', 'osm', '© OpenStreetMap-Mitwirkende'); tip.hidden = true; zurueck.hidden = true;
   Object.assign(osm, { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' });
@@ -90,7 +106,7 @@ export async function raumkarte({ vulkan, punkte, ort, km, magma }) {
   if (magma) { const M = MAGMA[vulkan], t = M.teile.at(-1), [x, y] = form ? M.mess.mitte : [0, 0]; schilder.push(schild(M.name || 'Magma, geschätzt', x / R, y / R, -(form ? M.mess.oben ?? M.mess.bis : t.bis) * kz, form && M.mess.oben ? 'glut oben' : 'glut')); }
   const tiefen = [0, ...marken].map(z => ({ ...schild(de(z, z % 1 ? 1 : 0) + ' km', 0, 0, -z * kz, 'tiefe'), z: -z * kz }));
   box.append(tip, zurueck, auf, osm); let gross = false;
-  const klein = { yaw: -.55, pitch: .42, zoom: 1 }, hochkant = { yaw: -.55, pitch: .62, zoom: 1.3 }; let start = klein; const b = blick[vulkan] ||= { ...klein };
+  const klein = { yaw: -.42, pitch: .24, zoom: 1.06 }, hochkant = { yaw: -.42, pitch: .3, zoom: 1.22 }; let start = klein; const b = blick[vulkan] ||= { ...klein };
 
   const gl = c.getContext('webgl', { antialias: true, alpha: true, premultipliedAlpha: true }); if (!gl) throw new Error('Dieses Gerät kann die 3D-Ansicht nicht darstellen.');
   vorige?.(); vorige = () => gl.getExtension('WEBGL_lose_context')?.loseContext();
@@ -98,7 +114,7 @@ export async function raumkarte({ vulkan, punkte, ort, km, magma }) {
   function aufbau() {
     const prog = ([v, f]) => { const p = gl.createProgram(); for (const [t, q] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]]) { const z = gl.createShader(t); gl.shaderSource(z, q); gl.compileShader(z); if (!gl.getShaderParameter(z, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(z)); gl.attachShader(p, z); } gl.linkProgram(p); return { p, a: n => gl.getAttribLocation(p, n), u: n => gl.getUniformLocation(p, n) }; };
     const puf = (d, t = gl.ARRAY_BUFFER) => { const z = gl.createBuffer(); gl.bindBuffer(t, z); gl.bufferData(t, d, gl.STATIC_DRAW); return z; };
-    X = { gel: prog(GEL), pkt: prog(PKT), mag: prog(MAG), lin: prog(LIN), bg: puf(gel), ig: puf(ix, gl.ELEMENT_ARRAY_BUFFER), bp: puf(pkt), bl: puf(lin), tex: gl.createTexture() };
+    X = { gel: prog(GEL), pkt: prog(PKT), mag: prog(MAG), wan: prog(WAN), bw: puf(waende), lin: prog(LIN), bg: puf(gel), ig: puf(ix, gl.ELEMENT_ARRAY_BUFFER), bp: puf(pkt), bl: puf(lin), tex: gl.createTexture() };
     for (const g of glut) g.b = puf(g.d);
     textur();
   }
@@ -116,6 +132,8 @@ export async function raumkarte({ vulkan, punkte, ort, km, magma }) {
     const k = kamera(b.yaw, b.pitch, b.zoom, w / hh, (gipfel * kh + B) / 2 - .1), mvpN = mvp = k.mvp;
     gl.viewport(0, 0, c.width, c.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST);
     const frei = l => l.forEach(x => gl.disableVertexAttribArray(x));
+    { gl.useProgram(X.wan.p); gl.bindBuffer(gl.ARRAY_BUFFER, X.bw); const lw = [attr(X.wan, 'p', 4, 4, 0)]; gl.uniformMatrix4fv(X.wan.u('m'), false, mvpN); gl.uniform1f(X.wan.u('tief'), unten * kz); gl.uniform3fv(X.wan.u('c'), SCHICHT.flatMap(c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255)));
+      const a = k.auge, mz = (gipfel * kh + B) / 2 - .1, ort = [a[0] * 5.2, a[1] * 5.2, mz + a[2] * 5.2]; if (ort[2] > B) gl.drawArrays(gl.TRIANGLE_STRIP, 4 * 2 * N, 4); W4.forEach(([x, y], s) => { if (x * ort[0] + y * ort[1] < 1) gl.drawArrays(gl.TRIANGLE_STRIP, s * 2 * N, 2 * N); }); frei(lw); }
     gl.useProgram(X.lin.p); gl.bindBuffer(gl.ARRAY_BUFFER, X.bl); let l = [attr(X.lin, 'p', 3, 3, 0)]; gl.uniformMatrix4fv(X.lin.u('m'), false, mvpN);
     const n = lin.length / 3, spur = top ? 2 : 0; gl.uniform4f(X.lin.u('f'), .56, .61, .83, .5); gl.drawArrays(gl.LINES, 0, fest); gl.uniform4f(X.lin.u('f'), .56, .61, .83, .2); gl.drawArrays(gl.LINES, fest, n - fest - spur);
     if (spur) { gl.uniform4f(X.lin.u('f'), .91, .71, .47, .6); gl.drawArrays(gl.LINES, n - 2, 2); } frei(l);
@@ -124,12 +142,12 @@ export async function raumkarte({ vulkan, punkte, ort, km, magma }) {
       // Licht kommt von links oben hinter der Kamera und dreht mit, dadurch bleibt die Wölbung aus jeder Richtung sichtbar
       const [ax, ay, az] = k.auge, q = Math.hypot(ax, ay) || 1, li = [ax * .55 + ay / q * .55, ay * .55 - ax / q * .55, az * .55 + .65], ll = Math.hypot(...li); gl.uniform3fv(X.mag.u('licht'), li.map(x => x / ll));
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
-      for (const g of glut) { gl.bindBuffer(gl.ARRAY_BUFFER, g.b); l = [attr(X.mag, 'p', 3, 6, 0), attr(X.mag, 'n', 3, 6, 3)]; gl.drawArrays(gl.TRIANGLES, 0, g.n); frei(l); }
+      for (const g of glut) { gl.bindBuffer(gl.ARRAY_BUFFER, g.b); l = [attr(X.mag, 'p', 3, 7, 0), attr(X.mag, 'n', 3, 7, 3), attr(X.mag, 'k', 1, 7, 6)]; gl.drawArrays(gl.TRIANGLES, 0, g.n); frei(l); }
       gl.disable(gl.DEPTH_TEST); gl.clear(gl.DEPTH_BUFFER_BIT);
     }
     gl.useProgram(X.pkt.p); gl.bindBuffer(gl.ARRAY_BUFFER, X.bp); l = [attr(X.pkt, 'p', 4, 5, 0), attr(X.pkt, 'a', 1, 5, 4)]; gl.uniformMatrix4fv(X.pkt.u('m'), false, mvpN); gl.uniform1f(X.pkt.u('q'), q * 5.2 * Math.sqrt(b.zoom)); gl.drawArrays(gl.POINTS, 0, ordnung.length); frei(l);
     // Gelände zuletzt und durchscheinend: erst nur Tiefe, dann Farbe, damit sich Hänge nicht doppelt überlagern
-    gl.useProgram(X.gel.p); gl.bindBuffer(gl.ARRAY_BUFFER, X.bg); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, X.ig); l = [attr(X.gel, 'p', 3, 6, 0), attr(X.gel, 'n', 3, 6, 3)]; gl.uniformMatrix4fv(X.gel.u('m'), false, mvpN); gl.uniform1f(X.gel.u('hz'), gipfel * kh); gl.uniform1f(X.gel.u('da'), bild ? 1 : 0); gl.uniform1f(X.gel.u('deck'), magma ? .48 : .62);
+    gl.useProgram(X.gel.p); gl.bindBuffer(gl.ARRAY_BUFFER, X.bg); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, X.ig); l = [attr(X.gel, 'p', 3, 6, 0), attr(X.gel, 'n', 3, 6, 3)]; gl.uniformMatrix4fv(X.gel.u('m'), false, mvpN); gl.uniform1f(X.gel.u('hz'), gipfel * kh); gl.uniform1f(X.gel.u('da'), bild ? 1 : 0); gl.uniform1f(X.gel.u('deck'), magma ? .56 : .62);
     gl.bindTexture(gl.TEXTURE_2D, X.tex); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.colorMask(false, false, false, false); gl.drawElements(gl.TRIANGLES, ix.length, gl.UNSIGNED_SHORT, 0); gl.colorMask(true, true, true, true); gl.drawElements(gl.TRIANGLES, ix.length, gl.UNSIGNED_SHORT, 0); frei(l);
     // Beschriftung als HTML, bleibt dadurch beim Zoomen scharf
     const setze = (e, p) => { const [x, y] = aufBild(p); e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`; };

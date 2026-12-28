@@ -1,7 +1,7 @@
 // Querschnitt von West nach Ost: oben die Landschaft, darunter die Beben in ihrer Tiefe.
 import { el, lang, schritt } from '/chart.js';
 import { PROFIL } from '/profile.js';
-import { MAGMA, magmaTiefe } from '/magma.js';
+import { MAGMA, magmaTiefe, SCHICHT, grenze, rand as saumform, dicke, schlote, windung } from '/magma.js';
 const de = (n, d = 1) => n.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
 const W = 440, H = 330, L = 28, R = 10, B = 30, MEER = 76; // MEER = Höhe des Meeresspiegels im Bild
 
@@ -22,19 +22,28 @@ export function querschnitt({ vulkan, punkte, ort, km, magma, form }) {
   const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Querschnitt mit ${drin.length} Beben unter der Landschaft` }), id = 's' + Math.random().toString(36).slice(2, 8), defs = el('defs');
   const verlauf = (n, stufen, a, rund) => { const g = el(a && !rund ? 'linearGradient' : 'radialGradient', { id: id + n, ...a }); g.append(...stufen.map(([o, c, d]) => el('stop', { offset: o, 'stop-color': c, 'stop-opacity': d }))); return g; }, senk = { x1: 0, y1: 0, x2: 0, y2: 1 };
   const kasten = el('clipPath', { id: id + 'c' }); kasten.append(el('rect', { x: L, y: 0, width: W - L - R, height: H - B }));
-  defs.append(kasten, verlauf('g', [[0, '#ec8a4c', .95], [.35, '#d9713c', .55], [1, '#d9713c', 0]]), verlauf('b', [[0, '#5a3a4a', .85], [.3, '#33294f', .75], [1, '#141a3c', .55]], senk), verlauf('l', [[0, '#a8705a', 1], [1, '#5a3a4a', 1]], senk));
+  defs.append(kasten, verlauf('s', [[0, '#10132c', .12], [1, '#10132c', .55]], senk), verlauf('g', [[0, '#ec8a4c', .95], [.35, '#d9713c', .55], [1, '#d9713c', 0]]), verlauf('b', [[0, '#5a3a4a', .85], [.3, '#33294f', .75], [1, '#141a3c', .55]], senk), verlauf('l', [[0, '#7f8f5a', 1], [.55, '#66704a', 1], [1, '#5f5a42', 1]], senk));
   svg.append(defs);
   const bild = el('g', { 'clip-path': `url(#${id}c)` }); svg.append(bild);
   bild.append(el('rect', { x: L, y: MEER, width: W - L - R, height: H - B - MEER, fill: `url(#${id}b)` }));
+  const tief = H - B - MEER, wellen = k => Array.from({ length: 45 }, (_, i) => { const u = i / 22 - 1; return `${(L + (u + 1) / 2 * (W - L - R)).toFixed(1)} ${(MEER + Math.max(0, grenze(u, k)) * tief).toFixed(1)}`; }).join('L');
+  SCHICHT.forEach((c, k) => bild.append(el('path', { d: `M${k ? wellen(k) : `${L} ${MEER}L${W - R} ${MEER}`}L${W - R} ${H - B}L${L} ${H - B}Z`, fill: c, 'fill-opacity': .62, stroke: '#1b1620', 'stroke-width': k ? .9 : 0, 'stroke-opacity': .6 })));
+  for (let k = 0; k < SCHICHT.length; k++) for (const f of [.35, .68]) bild.append(el('path', { d: 'M' + wellen(k + f), fill: 'none', stroke: '#1b1620', 'stroke-width': .5, 'stroke-opacity': .3, 'stroke-dasharray': f < .5 ? '26 7 12 9' : '40 11' }));
+  bild.append(el('rect', { x: L, y: MEER, width: W - L - R, height: tief, fill: `url(#${id}s)` }));
   const linie = land.map(([x, h], i) => `${i ? 'L' : 'M'}${X(x).toFixed(1)} ${YL(h).toFixed(1)}`).join('');
   bild.append(el('path', { d: `${linie}L${X(land.at(-1)[0])} ${MEER + .5}L${X(land[0][0])} ${MEER + .5}Z`, fill: `url(#${id}l)` }));
   if (magma) {
     // Weicher Rand und heller Kern: Die Übergänge sind auch in Wirklichkeit fließend
-    defs.append(verlauf('m', [[0, '#ffd08a', 1], [.3, '#ff9440', 1], [.7, '#e0501f', .95], [1, '#8f2417', .85]], { cx: '42%', cy: '36%', r: '72%', gradientUnits: 'objectBoundingBox' }, 1));
-    const weich = el('filter', { id: id + 'w', x: '-30%', y: '-30%', width: '160%', height: '160%' }), hof = el('filter', { id: id + 'h', x: '-60%', y: '-60%', width: '220%', height: '220%' }); weich.append(el('feGaussianBlur', { stdDeviation: 1.6 })); hof.append(el('feGaussianBlur', { stdDeviation: 9 })); defs.append(weich, hof);
-    const koerper = MAGMA[vulkan].teile.map(t => ['ellipse', { cx: X(0), cy: Y((t.von + t.bis) / 2), rx: X(t.r) - X(0), ry: Y(t.bis / 2) - Y(t.von / 2) }]);
-    if (form) koerper.unshift(['path', { d: form.umriss.map(([x, z], i) => `${i ? 'L' : 'M'}${X(x).toFixed(1)} ${Y(z).toFixed(1)}`).join('') + 'Z' }]);
-    for (const [n, a] of koerper) bild.append(el(n, { ...a, fill: '#e0501f', 'fill-opacity': .5, filter: `url(#${id}h)` }), el(n, { ...a, fill: `url(#${id}m)`, 'fill-opacity': .8, filter: `url(#${id}w)` }));
+    defs.append(verlauf('m', [[0, '#ffe08a', 1], [.35, '#ffb13d', .95], [.7, '#f5641e', .8], [1, '#d8431a', 0]], { cx: '50%', cy: '50%', r: '50%' }, 1));
+    const weich = el('filter', { id: id + 'w', x: '-30%', y: '-30%', width: '160%', height: '160%' }), hof = el('filter', { id: id + 'h', x: '-60%', y: '-60%', width: '220%', height: '220%' }); weich.append(el('feGaussianBlur', { stdDeviation: .8 })); hof.append(el('feGaussianBlur', { stdDeviation: 7 })); defs.append(weich, hof);
+    const linse = t => { const m = (t.von + t.bis) / 2, d = (t.bis - t.von) / 2, o = [], u = []; for (let i = -30; i <= 30; i++) { const r = i / 30, x = X(t.r * r * saumform(r < 0 ? Math.PI : 0)), w = 1 + .1 * Math.sin(r * 9 + 1) + .07 * Math.sin(r * 17); o.push(`${x.toFixed(1)} ${Y(m - d * dicke(r) * w).toFixed(1)}`); u.unshift(`${x.toFixed(1)} ${Y(m + d * dicke(r) * w).toFixed(1)}`); } return `M${o.join('L')}L${u.join('L')}Z`; };
+    const gang = ([a, b]) => { const l = [], r = [], y0 = Y(Math.min(a, unten * 1.02)), y1 = b == null ? YL(land.reduce((x, q) => (Math.abs(q[0]) < Math.abs(x[0]) ? q : x))[1]) : Y(b), offen = b == null; for (let i = 0; i <= 26; i++) { const f = i / 26, y = y0 + (y1 - y0) * f, x = X(0) + windung(y / 22) * 5 * Math.sin(f * Math.PI), w = offen ? 3 - f * 1.2 : 3.2 * (b > .01 && !MAGMA[vulkan].teile.some(t => b >= t.von) ? 1 - f * .9 : 1); l.push(`${(x - w).toFixed(1)} ${y.toFixed(1)}`); r.unshift(`${(x + w).toFixed(1)} ${y.toFixed(1)}`); } return `M${l.join('L')}L${r.join('L')}Z`; };
+    const koerper = [...schlote(vulkan, unten * 1.02).map(w => ({ d: gang(w) })), ...MAGMA[vulkan].teile.map(t => ({ d: linse(t) }))];
+    if (form) koerper.unshift({ d: form.umriss.map(([x, z], i) => `${i ? 'L' : 'M'}${X(x).toFixed(1)} ${Y(z).toFixed(1)}`).join('') + 'Z' });
+    for (const a of koerper) bild.append(el('path', { ...a, fill: '#ff5a1c', 'fill-opacity': .55, filter: `url(#${id}h)` }));
+    for (const a of koerper) bild.append(el('path', { ...a, fill: '#d8431a', stroke: '#ff6a24', 'stroke-width': 1.6, filter: `url(#${id}w)` }));
+    for (const a of koerper.slice(-MAGMA[vulkan].teile.length - (form ? 0 : 0) || undefined)) bild.append(el('path', { ...a, fill: `url(#${id}m)`, filter: `url(#${id}w)` }));
+    if (form) bild.append(el('path', { ...koerper[0], fill: `url(#${id}m)`, filter: `url(#${id}w)` }));
   }
   const text = (x, y, t, a = {}) => el('text', { x, y, fill: '#b4bbdc', 'font-size': 11.5, 'font-family': 'DM Sans', 'text-anchor': 'middle', ...a }, t), saum = { 'paint-order': 'stroke', stroke: '#15183a', 'stroke-width': 3.5, 'stroke-linejoin': 'round' };
   for (let z = s; z <= unten + 1e-9; z += s) svg.append(el('line', { x1: L, x2: W - R, y1: Y(z), y2: Y(z), stroke: '#8f9cd4', 'stroke-opacity': .16, 'stroke-width': .8 }), text(L - 8, Y(z) + 4, de(z, z % 1 ? 1 : 0), { 'text-anchor': 'end', 'font-size': 12.5 }));
