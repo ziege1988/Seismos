@@ -11,7 +11,7 @@ export function optionen(o, alt) {
     v[id] = { an: typeof e.an === 'boolean' ? e.an : !alt || alt.includes(id), beben: BEBEN.includes(e.beben) ? e.beben : c.pushMag };
     if (c.stationen) v[id].tremor = TREM.includes(e.tremor) ? e.tremor : TREMOR.faktor;
   }
-  return { vulkane: v, schwarm: o.schwarm !== false, vona: o.vona !== false, ausfall: o.ausfall !== false, ruhe: { an: o.ruhe?.an === true, von: stunde(o.ruhe?.von, 22), bis: stunde(o.ruhe?.bis, 7) } };
+  return { vulkane: v, schwarm: o.schwarm !== false, vona: o.vona !== false, ausfall: o.ausfall !== false, forschung: o.forschung !== false, ruhe: { an: o.ruhe?.an === true, von: stunde(o.ruhe?.von, 22), bis: stunde(o.ruhe?.bis, 7) } };
 }
 
 const STUNDE = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: 'numeric', hourCycle: 'h23' });
@@ -29,6 +29,7 @@ export function melden(opt, e, vorher, t) {
   const ueber = g => g > 0 && e.wert >= g && !(vorher != null && vorher >= g);
   const v = opt.vulkane[e.vulkan];
   if (e.kind === 'ausfall') return opt.ausfall && !ruhezeit(opt, t);
+  if (e.kind === 'forschung') return opt.forschung && !ruhezeit(opt, t) && !ruhezeit({ ruhe: { an: true, von: 21, bis: 8 } }, t); // nie eilig
   if (!v?.an) return false;
   if (!{ beben: () => ueber(v.beben), tremor: () => ueber(v.tremor), schwarm: () => opt.schwarm, vona: () => opt.vona }[e.kind]?.()) return false;
   return stark(e) || !ruhezeit(opt, t);

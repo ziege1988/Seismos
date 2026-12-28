@@ -18,3 +18,5 @@ Benötigte Secrets: `ACCESS_CODE`, `VAPID_PRIVATE` (JWK). Variablen: `VAPID_PUBL
 Kartengrundlage: OpenStreetMap, lädt erst beim Öffnen der Karte.
 
 Quellen: INGV (GOSSIP, FDSN/EIDA, Osservatorio Etneo, Osservatorio Vesuviano), Erdbebenstation Bensberg der Universität zu Köln (private Nutzung mit Quellenangabe frei), garr.tv, NASA FIRMS und GIBS. Seismos ist keine amtliche Warnung.
+
+`src/forschung.js` sucht alle drei Monate bei Crossref und Zenodo nach neuen Studien und Messmodellen zu den Magmakammern (nur nach Titel gefiltert). Funde kommen als Push und als Info-Fenster auf der Startseite.

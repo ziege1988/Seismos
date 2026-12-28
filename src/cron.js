@@ -8,17 +8,18 @@ import { bebenEreignis, uhr } from './analyse.js';
 import { schwaerme, auffaellig, waehleBilder } from './regeln.js';
 import { tremorBasis } from './index.js';
 import { melde, schwelle } from './push.js';
+import { forschung } from './forschung.js';
 import { ausfaelle, dauer, leseJobs } from './ausfall.js';
 
 export function aufgabe(t) {
   const m = Math.floor(t / MIN), s = m % 5, i = Math.floor(m / 5) % 12;
   if (s < 4) return ['beben-flegrei', ['beben-vesuv', 'beben-etna', 'beben-stromboli', 'beben-laach'][i % 4], 'tremor-stromboli', 'tremor-etna'][s];
-  return ['kamera-stromboli', 'vona', 'kamera-etna', 'kamera-stromboli', 'aufnahmen', 'waerme-N20', 'kamera-stromboli', 'vona', 'kamera-etna', 'kamera-stromboli', 'aufnahmen', Math.floor(t / STD) % 6 === 0 ? 'hebung' : 'waerme-N21'][i];
+  return ['kamera-stromboli', 'vona', 'kamera-etna', 'kamera-stromboli', 'aufnahmen', 'waerme-N20', 'kamera-stromboli', 'vona', 'kamera-etna', 'kamera-stromboli', 'aufnahmen', Math.floor(t / STD) % 6 === 0 ? 'hebung' : Math.floor(t / STD) % 6 === 4 ? 'forschung' : 'waerme-N21'][i];
 }
 
 export async function cron(env, t) {
   const name = aufgabe(t), [art, v] = name.split('-'), z = { t: Date.now(), ok: true };
-  try { z.info = await { beben, tremor, kamera, vona, waerme, hebung, aufnahmen }[art](env, v, t); }
+  try { z.info = await { beben, tremor, kamera, vona, waerme, hebung, aufnahmen, forschung: () => forschung(env) }[art](env, v, t); }
   catch (e) { const a = JSON.parse(await lies(env.DB, 'job:' + name) || 'null'); z.gut = a && (a.gut ?? (a.ok ? a.t : null)); z.ok = false; z.info = String(e.message || e).slice(0, 200); console.error(name, e); }
   await setze(env.DB, 'job:' + name, JSON.stringify(z));
 }

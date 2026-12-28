@@ -3,6 +3,7 @@ import * as A from './analyse.js';
 import { pruefeZugang, login } from './zugang.js';
 import { cron } from './cron.js';
 import { abonnieren, abmelden, testen, gespeichert } from './push.js';
+import { stand as forschung } from './forschung.js';
 import { ausfaelle, leseJobs } from './ausfall.js';
 
 const json = (d, status = 200, h = {}) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...h } });
@@ -25,6 +26,7 @@ export default {
       }
       const bis = Math.min(+u.searchParams.get('bis') || Date.now(), Date.now());
       if (p[0] === 'uebersicht') return json(await uebersicht(env));
+      if (p[0] === 'forschung') return json(await forschung(env));
       if (p[0] === 'archiv') return json(await archiv(env, u.searchParams.get('vulkan'), p[1] && decodeURIComponent(p[1])));
       if (p[0] === 'stand') return json({ vapid: env.VAPID_PUBLIC || null, jobs: (await alle(env.DB, "SELECT k, v FROM state WHERE k LIKE 'job:%'")).map(r => ({ name: r.k.slice(4), ...JSON.parse(r.v) })) });
       if (p[0] === 'bild') {

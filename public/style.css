@@ -75,7 +75,7 @@ td:last-child, th:last-child { text-align: right; }
 .galerie span { position: absolute; left: 6px; bottom: 6px; padding: 2px 7px; border-radius: 8px; background: rgba(5,8,26,.78); font-size: 12px; }
 #lupe { border: 0; padding: 0; max-width: none; max-height: none; width: 100vw; height: 100dvh; background: rgba(4,6,18,.96); color: var(--creme); }
 #lupe[open] { display: grid; grid-template-rows: auto 1fr auto; }
-#lupe .zu { justify-self: end; margin: calc(env(safe-area-inset-top) + 8px) 12px 0; min-width: 88px; min-height: 48px; }
+#lupe .kreuz { justify-self: end; margin: calc(env(safe-area-inset-top) + 10px) 14px 8px; }
 #lupe img { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; min-height: 0; }
 #lupe p { margin: 0; padding: 12px 20px calc(env(safe-area-inset-bottom) + 20px); text-align: center; }
 .karteso2 { position: relative; border-radius: 14px; overflow: hidden; background: #05081a; aspect-ratio: 4/3; }
@@ -164,8 +164,14 @@ td:last-child, th:last-child { text-align: right; }
 @media (prefers-reduced-motion: reduce) { #blatt[open] { animation: none; } }
 .blattkopf { display: flex; justify-content: space-between; align-items: center; }
 .blattkopf .kicker { margin: 0; }
-.blattkopf .zu { min-height: 44px; color: var(--flieder); font-size: 16px; }
+.blattkopf .kreuz { flex: none; margin-right: -6px; }
+#blatt .blattkopf { position: sticky; top: 0; z-index: 1; pointer-events: none; }
 #blatt h2 { margin: 2px 0 8px; font-size: 24px; line-height: 1.1; letter-spacing: -.025em; font-weight: 700; }
 #blatt .kern { border: 0; padding: 0; margin-top: 10px; }
 #blatt .text { margin-top: 14px; }
 #blatt .knopf { display: grid; place-items: center; margin-top: 20px; }
+#blatt .liste { margin-top: 4px; }
+#blatt .liste a { display: block; padding: 11px 0; }
+#blatt .liste b { display: block; font-size: 15.5px; line-height: 1.35; font-weight: 500; }
+#blatt .liste span { display: block; margin-top: 3px; }
+#blatt h3 { margin: 20px 0 0; font-size: 14px; font-weight: 600; color: var(--bernstein); }

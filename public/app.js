@@ -53,7 +53,7 @@ function linien([px, py]) {
   x.fillStyle = '#fff1dc'; x.beginPath(); x.arc(X, Y, 4.5, 0, 7); x.fill();
 }
 
-let lauf = 0, aufraeumen = [];
+let lauf = 0, aufraeumen = [], danach = null; // danach = einmalig nach dem Aufbau der Seite
 async function zeige() {
   const nr = ++lauf; aufraeumen.forEach(f => f()); aufraeumen = [];
   const w = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent), v = Object.hasOwn(V, w[0]) ? w[0] : null;
@@ -63,7 +63,7 @@ async function zeige() {
   try {
     const s = v ? await vulkan(v, w[1] === 'archiv' || w[1] === 'webcams' && V[v].cam ? w[1] : 'diagramme') : w[0] === 'archiv' && w[1] ? await ereignis(w[1]) : w[0] === 'einstellungen' || w[0] === 'push' ? await einstellungen() : await start();
     if (nr !== lauf) return;
-    app.replaceChildren(...s); scrollTo(0, 0);
+    app.replaceChildren(...s); scrollTo(0, 0); danach?.(); danach = null;
     app.querySelector('.reiter [aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   } catch (e) {
     if (nr !== lauf) return;
@@ -82,8 +82,23 @@ function anmelden() {
 const warnfenster = (k, w) => fenster(k.name, w.titel, h('div', { class: 'stufe s' + w.stufe }, h('i'), w.ausfall ? 'Daten nicht aktuell' : STUFE[w.stufe]), h('div', { class: 'text' }, h('p', {}, w.text)),
   h('p', { class: 'quelle' }, w.url ? link(w.url, w.quelle) : w.quelle), h('a', { class: 'knopf', href: w.id ? '#/archiv/' + encodeURIComponent(w.id) : '#/' + k.id }, w.id ? 'Diagramm zum Ereignis' : `Zu ${k.name}`));
 
+const ART = { messung: 'Neue Messung oder Abbildung', kammer: 'Magmaspeicher und Schlote', modell: 'Offene Messdaten' };
+/** Funde der letzten vierteljährlichen Prüfung, mit Text zum Einfügen in den Chat. */
+function forschungsfenster(f) {
+  const n = f.funde.length, st = h('p', { role: 'status', class: 'neben' });
+  const kopie = async () => {
+    const t = `Seismos hat ${n === 1 ? 'eine neue Veröffentlichung' : n + ' neue Veröffentlichungen'} zu den Magmakammern gefunden. Bitte prüfen, ob sich dadurch Zeichnungen oder Angaben ändern:\n` + f.funde.map(x => `- ${V[x.vulkan].name}: ${x.titel} (${x.quelle}), https://doi.org/${x.id}`).join('\n');
+    try { await navigator.clipboard.writeText(t); st.textContent = 'Kopiert. Du kannst die Liste jetzt im Chat einfügen.'; } catch { st.textContent = 'Kopieren hat nicht geklappt.'; }
+  };
+  fenster('Magmakammern', n === 1 ? 'Eine neue Veröffentlichung' : `${n} neue Veröffentlichungen`, h('div', { class: 'text' }, h('p', {}, `Gefunden bei der Prüfung am ${new Date(f.letzte).toLocaleDateString('de-DE')}. Ausgewählt ist nur nach dem Titel. Ob sich an den Zeichnungen etwas ändert, ist noch nicht geprüft.`)),
+    Object.keys(V).map(v => { const l = f.funde.filter(x => x.vulkan === v); return l.length ? [h('h3', {}, V[v].name), h('ul', { class: 'liste' }, l.map(x => h('li', {}, h('a', { href: 'https://doi.org/' + x.id, target: '_blank', rel: 'noopener' }, h('b', { lang: 'en' }, x.titel), h('span', {}, `${ART[x.art]} · ${x.quelle}`)))))] : []; }),
+    h('button', { class: 'knopf', onclick: kopie }, 'Liste für den Chat kopieren'), st);
+}
+
 async function start() {
-  const d = await api('uebersicht'), ruhig = d.filter(k => !k.warnungen.length).map(k => k.name);
+  const [d, f] = await Promise.all([api('uebersicht'), api('forschung').catch(e => { if (e instanceof Anmeldung) throw e; return null; })]), neu = f?.funde.length > 0, ruhig = d.filter(k => !k.warnungen.length).map(k => k.name);
+  // Das Info-Fenster öffnet sich je Prüfung einmal von selbst, danach bleibt die Zeile unter den Warnmeldungen.
+  if (neu && localStorage.getItem('forschung') !== String(f.letzte)) danach = () => { localStorage.setItem('forschung', f.letzte); forschungsfenster(f); };
   return [kopf(), h('div', { class: 'karten' }, d.map(k => h('a', { class: 'karte', href: '#/' + k.id },
     h('div', {}, h('h2', {}, k.name), h('div', { class: 'ort' }, k.ort)),
     h('div', { class: 'wert' }, h('b', {}, k.haupt === 'tremor' ? 'Tremor: ' + k.titel : k.titel), h('em', {}, k.unter)),
@@ -93,6 +108,7 @@ async function start() {
     d.filter(k => k.warnungen.length).sort((a, b) => b.stufe - a.stufe).map(k => h('article', { class: 'warnung w' + k.stufe }, h('h3', {}, h('a', { href: '#/' + k.id }, k.name)),
       k.warnungen.map(w => h('button', { class: 'meldung s' + w.stufe, 'aria-haspopup': 'dialog', onclick: () => warnfenster(k, w) }, h('i'), h('b', {}, w.titel))))),
     ruhig.length ? h('p', { class: 'ruhig' }, `${new Intl.ListFormat('de').format(ruhig)}: keine Warnmeldungen.`) : ''),
+  neu ? h('div', { class: 'zeilen' }, h('button', { 'aria-haspopup': 'dialog', onclick: () => forschungsfenster(f) }, h('b', {}, 'Neues zu den Magmakammern'), h('span', {}, String(f.funde.length)))) : '',
   h('p', { class: 'hinweis' }, 'Die Einstufung ist eine eigene Auswertung offener Messdaten und keine amtliche Warnung. Maßgeblich sind INGV und Zivilschutz, für die Eifel der Landeserdbebendienst Rheinland-Pfalz.')];
 }
 
@@ -100,10 +116,12 @@ const kopfVulkan = (v, b) => [kopf(), h('a', { class: 'zurueck', href: '#/' }, '
   h('nav', { class: 'reiter', 'aria-label': 'Bereiche ' + V[v].name }, Object.keys(BEREICH).filter(k => k !== 'webcams' || V[v].cam).map(k => h('a', { href: `#/${v}${k === 'diagramme' ? '' : '/' + k}`, 'aria-current': k === b && 'page' }, BEREICH[k])))];
 const titel = (kat, a, b) => [h('div', { class: 'kicker' }, K[kat]), h('h2', { class: 'gross' }, a, h('em', {}, b))];
 const achse = (l, r) => h('div', { class: 'achse' }, h('b', {}, l), h('span', {}, r));
+/** Rundes Kreuz, in allen Fenstern gleich. */
+const kreuz = d => { const s = el('svg', { viewBox: '0 0 24 24', width: 20, height: 20, 'aria-hidden': 'true' }); s.append(el('path', { d: 'M6 6l12 12M18 6L6 18', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round' })); return h('button', { class: 'kreuz', 'aria-label': 'Schließen', onclick: () => d.close() }, s); };
 /** Fenster, das von unten aufgeht. Schließt per Knopf, Tippen daneben oder Escape. */
 function fenster(kicker, titel, ...inhalt) {
   const d = document.getElementById('blatt');
-  d.replaceChildren(h('div', { class: 'blattkopf' }, h('div', { class: 'kicker' }, kicker), h('button', { class: 'zu', onclick: () => d.close() }, 'Schließen')), h('h2', { id: 'blatt-titel' }, titel), ...inhalt.flat(Infinity).filter(x => x));
+  d.replaceChildren(h('div', { class: 'blattkopf' }, h('div', { class: 'kicker' }, kicker), kreuz(d)), h('h2', { id: 'blatt-titel' }, titel), ...inhalt.flat(Infinity).filter(x => x));
   d.showModal(); d.scrollTop = 0;
 }
 /** Zwei schmale Zeilen unter jedem Diagramm, die Einzelheiten öffnen sich als Fenster. */
@@ -226,7 +244,7 @@ async function so2(v) {
 const CAM = { Sct: 'Wärmekamera', Emot: 'Wärmekamera', Emov: 'Sichtkamera' };
 function lupe(src, text) {
   const d = document.getElementById('lupe');
-  d.replaceChildren(h('button', { class: 'zu', onclick: () => d.close() }, 'Schließen'), h('img', { src, alt: text }), h('p', {}, text)); d.showModal();
+  d.replaceChildren(kreuz(d), h('img', { src, alt: text }), h('p', {}, text)); d.showModal();
 }
 async function kamera(v) {
   const d = await api(`v/${v}/kamera`);
@@ -265,7 +283,7 @@ async function ereignis(id) {
 }
 
 async function einstellungen() {
-  const s = await api('stand'), installiert = matchMedia('(display-mode: standalone)').matches || navigator.standalone, kann = 'serviceWorker' in navigator && 'PushManager' in window;
+  const [s, f] = await Promise.all([api('stand'), api('forschung').catch(() => null)]), installiert = matchMedia('(display-mode: standalone)').matches || navigator.standalone, kann = 'serviceWorker' in navigator && 'PushManager' in window;
   const st = h('p', { role: 'status', class: 'neben' }), reg = kann && await navigator.serviceWorker.ready, abo = reg && await reg.pushManager.getSubscription();
   const { aktiv, opts: o } = await api('push/stand', { endpoint: abo?.endpoint });
   const haken = (t, an, neu) => h('label', {}, t, h('input', { type: 'checkbox', checked: an, onchange: e => neu(e.target.checked) }));
@@ -277,7 +295,7 @@ async function einstellungen() {
     return [haken(V[k].name, x.an, w => { x.an = w; mehr.hidden = !w; }), mehr];
   });
   const nacht = klapp(o.ruhe.an, liste('Von', UHR, o.ruhe.von, w => { o.ruhe.von = w; }), liste('Bis', UHR, o.ruhe.bis, w => { o.ruhe.bis = w; }), h('p', { class: 'quelle' }, 'Durch kommen nur Beben ab 4,0 (Vesuv und Laacher See ab 3,0), Tremor ab 5-fach und Flugwarnstufe Rot. Alles andere wird nicht nachgeholt, steht aber im Archiv.'));
-  const felder = h('div', { class: 'wahl' }, vulkane, h('h3', {}, 'Außerdem melden'), haken('Bebenschwärme', o.schwarm, w => { o.schwarm = w; }), haken('Flugwarnungen', o.vona, w => { o.vona = w; }), haken('Datenausfall über drei Stunden', o.ausfall, w => { o.ausfall = w; }),
+  const felder = h('div', { class: 'wahl' }, vulkane, h('h3', {}, 'Außerdem melden'), haken('Bebenschwärme', o.schwarm, w => { o.schwarm = w; }), haken('Flugwarnungen', o.vona, w => { o.vona = w; }), haken('Datenausfall über drei Stunden', o.ausfall, w => { o.ausfall = w; }), haken('Neues zu den Magmakammern', o.forschung, w => { o.forschung = w; }), f?.naechste && h('p', { class: 'quelle' }, `Suche nach neuen Studien alle drei Monate. Nächste Prüfung: ${new Date(f.naechste).toLocaleDateString('de-DE')}.`) || '',
     h('h3', {}, 'Nachtruhe'), haken('Nachts nur starke Ereignisse', o.ruhe.an, w => { o.ruhe.an = w; nacht.hidden = !w; }), nacht);
   const an = async () => {
     try {
@@ -292,9 +310,9 @@ async function einstellungen() {
   return [kopf(), h('a', { class: 'zurueck', href: '#/' }, '‹ Alle Vulkane'), h('h1', {}, 'Einstellungen'), h('h2', {}, 'Push'),
     !kann || !installiert && /iPhone|iPad/.test(navigator.userAgent) ? h('p', { class: 'kern' }, 'Öffne in Safari das Teilen-Menü und wähle „Zum Home-Bildschirm“. Starte Seismos danach von dort, dann kannst du Push einschalten.')
       : !s.vapid ? h('p', { class: 'kern' }, 'Push ist auf dem Server noch nicht eingerichtet.') : [felder, h('button', { class: 'knopf', onclick: an }, aktiv ? 'Speichern' : 'Push einschalten'), h('button', { class: 'knopf zwei', onclick: test }, 'Testnachricht senden'), abo && h('button', { class: 'knopf zwei', onclick: aus }, 'Push ausschalten')], st,
-    h('h2', {}, 'Datenstand'), s.jobs.length ? h('table', {}, s.jobs.sort((a, b) => a.name.localeCompare(b.name)).map(j => h('tr', {}, h('td', {}, NAME(j.name)), h('td', {}, (j.ok ? '' : 'Störung · ') + lang(j.t))))) : h('p', {}, 'Noch kein automatischer Abruf gelaufen.')].flat().filter(x => x);
+    h('h2', {}, 'Datenstand'), s.jobs.length ? h('table', {}, s.jobs.filter(j => j.name !== 'forschung' || !j.ok).sort((a, b) => a.name.localeCompare(b.name)).map(j => h('tr', {}, h('td', {}, NAME(j.name)), h('td', {}, (j.ok ? '' : 'Störung · ') + lang(j.t))))) : h('p', {}, 'Noch kein automatischer Abruf gelaufen.')].flat().filter(x => x);
 }
-const NAME = n => { const [a, b] = n.split('-'); return ({ beben: 'Beben', tremor: 'Tremor', kamera: 'Kamera', vona: 'Flugwarnungen', waerme: 'Wärme', hebung: 'Bodenhebung', aufnahmen: 'Archivbilder' }[a] || a) + (V[b] ? ' ' + V[b].name : b ? ' ' + b : ''); };
+const NAME = n => { const [a, b] = n.split('-'); return ({ beben: 'Beben', tremor: 'Tremor', kamera: 'Kamera', vona: 'Flugwarnungen', waerme: 'Wärme', hebung: 'Bodenhebung', aufnahmen: 'Archivbilder', forschung: 'Studiensuche' }[a] || a) + (V[b] ? ' ' + V[b].name : b ? ' ' + b : ''); };
 
 document.querySelectorAll('dialog').forEach(d => d.addEventListener('click', e => { if (e.target === d) d.close(); }));
 addEventListener('hashchange', zeige);

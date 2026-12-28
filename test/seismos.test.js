@@ -56,7 +56,7 @@ test('Galerie hält Abstand', () => {
 test('Analyse ohne Beben', () => assert.equal(bebenAnalyse('vesuv', 24, [], 2, 1).titel, 'Keine Beben'));
 test('Zeitplan: jede Aufgabe kommt vor', () => {
   const s = new Set(Array.from({ length: 1440 }, (_, i) => aufgabe(i * 6e4)));
-  assert.deepEqual([...s].sort(), ['aufnahmen', 'beben-etna', 'beben-flegrei', 'beben-laach', 'beben-stromboli', 'beben-vesuv', 'hebung', 'kamera-etna', 'kamera-stromboli', 'tremor-etna', 'tremor-stromboli', 'vona', 'waerme-N20', 'waerme-N21']);
+  assert.deepEqual([...s].sort(), ['aufnahmen', 'beben-etna', 'beben-flegrei', 'beben-laach', 'beben-stromboli', 'beben-vesuv', 'forschung', 'hebung', 'kamera-etna', 'kamera-stromboli', 'tremor-etna', 'tremor-stromboli', 'vona', 'waerme-N20', 'waerme-N21']);
 });
 test('Push: Empfänger kann entschlüsseln, Signatur stimmt', async () => {
   const s = crypto.subtle, enc = new TextEncoder(), ua = await s.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
@@ -116,4 +116,31 @@ test('Kölner Liste: Umkreis, Sprengungen, vorgegebene Tiefe', () => {
   const z = (i, s) => `EventArray[${i}]="${s}";      \nEventfile[${i}]="x";\n`;
   const r = Q.leseKoeln(z(0, '26.12.2026 06:47:30.0 50.348  7.460   3.0  0.2 Q  OCHTENDUNG') + z(1, '26.12.2026 00:17:14.6 50.142  7.408  11.1  0.2 Q  MACKEN') + z(2, '19.11.2026 02:03:04.5 50.350  7.450  10.0F-0.1 Q  OCHTENDUNG') + z(3, '19.11.2026 02:03:04.5 50.350  7.450   0.0F 1.2 S  SPRENGUNG') + 'EventArray[4]="01.01.20', 'laach');
   assert.equal(r.length, 2); assert.deepEqual([r[0].t, r[0].depth, r[0].mag], [Date.UTC(2026, 11, 26, 6, 47, 30), 3, 0.2]); assert.deepEqual([r[1].depth, r[1].mag], [null, -0.1]);
+});
+
+test('Studiensuche ordnet Titel ein und prüft alle drei Monate', async () => {
+  const F = await import('../src/forschung.js');
+  assert.equal(F.einordnen('etna', 'Seismic tomography of Mount Etna'), 'messung');
+  assert.equal(F.einordnen('vesuv', 'Magma storage depths beneath Vesuvius'), 'kammer');
+  assert.equal(F.einordnen('flegrei', 'Deep-Slab Earthquakes Illuminate the Crust Beneath Campi Flegrei'), 'kammer');
+  assert.equal(F.einordnen('etna', 'Supplemental Material: Magma reservoir of Etna'), null);
+  assert.equal(F.einordnen('vesuv', 'Roman villas near Vesuvius'), null);
+  assert.equal(F.einordnen('stromboli', 'Magma reservoir beneath Strombolian volcanoes'), null);
+  assert.equal(melden(optionen(null), { kind: 'forschung' }, null, Date.UTC(2026, 11, 28, 11)), true);
+  assert.equal(melden(optionen(null), { kind: 'forschung' }, null, Date.UTC(2026, 11, 28, 23)), false);
+  assert.equal(new Date(F.inDreiMonaten(Date.UTC(2026, 10, 30))).toISOString().slice(0, 10), '2027-02-28');
+  assert.deepEqual(F.leseCrossref({ message: { items: [{ DOI: '10.1/A', title: ['Plumbing system of <i>Etna</i>'], created: { 'date-time': '2026-12-01T00:00:00Z' } }, { DOI: '10.1/b' }] } }, 'etna'), [{ id: '10.1/a', titel: 'Plumbing system of Etna', quelle: 'Vorabveröffentlichung', t: Date.UTC(2026, 11, 1), art: 'kammer' }]);
+  const g = globalThis.fetch, db = new (await import('node:sqlite')).DatabaseSync(':memory:');
+  const DB = { prepare: q => { const mit = a => ({ first: async () => db.prepare(q).get(...a) ?? null, all: async () => ({ results: db.prepare(q).all(...a) }), run: async () => db.prepare(q).run(...a) }); return { ...mit([]), bind: (...a) => mit(a) }; }, batch: l => Promise.all(l.map(x => x.run())) };
+  db.exec('CREATE TABLE state (k TEXT PRIMARY KEY, v TEXT); CREATE TABLE forschung (id TEXT PRIMARY KEY, vulkan TEXT, art TEXT, titel TEXT, quelle TEXT, t INTEGER, runde INTEGER)');
+  let aus = true, rufe = 0; const t0 = Date.UTC(2026, 11, 28);
+  globalThis.fetch = async u => { rufe++; if (aus) return new Response('', { status: 503 }); return Response.json(String(u).includes('crossref') ? { message: { items: [{ DOI: '10.1/x', title: ['Magma reservoir of Etna'], created: {} }] } } : { hits: { hits: [] } }); };
+  try {
+    await assert.rejects(F.forschung({ DB }, t0, 0)); aus = false; // Ausfall: derselbe Vulkan kommt beim nächsten Aufruf erneut dran
+    await F.forschung({ DB }, t0 + 1, 0);
+    const s = await F.stand({ DB }); assert.equal(s.funde.length, 1); assert.equal(s.funde[0].vulkan, 'etna'); assert.equal(new Date(s.naechste).toISOString().slice(0, 10), '2027-03-28');
+    const n = rufe; await F.forschung({ DB }, t0 + 30 * 864e5); assert.equal(rufe, n);
+    await F.forschung({ DB }, s.naechste, 0);
+    assert.equal((await F.stand({ DB })).funde.length, 0); // Bekanntes wird nicht erneut gemeldet
+  } finally { globalThis.fetch = g; }
 });
