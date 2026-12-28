@@ -104,6 +104,7 @@ export async function raumkarte({ vulkan, punkte, ort, km, magma }) {
   const schilder = [schild('N', 0, 1.09, 0), schild('S', 0, -1.09, 0), schild('O', 1.09, 0, 0), schild('W', -1.09, 0, 0), schild(ort.name, 0, 0, hoehe(0, 0) * kh + .1, 'name')];
   if (top) schilder.push(schild(de(top.p.v), ...ort3(top), 'spitze'));
   if (magma) { const M = MAGMA[vulkan], t = M.teile.at(-1), [x, y] = form ? M.mess.mitte : [0, 0]; schilder.push(schild(M.name || 'Magma, geschätzt', x / R, y / R, -(form ? M.mess.oben ?? M.mess.bis : t.bis) * kz, form && M.mess.oben ? 'glut oben' : 'glut')); }
+  if (magma && MAGMA[vulkan].tiefer && MAGMA[vulkan].teile.at(-1).r / R < .3) schilder.push(schild('↑ aus dem Erdmantel', 0, 0, B, 'glut'));
   const tiefen = [0, ...marken].map(z => ({ ...schild(de(z, z % 1 ? 1 : 0) + ' km', 0, 0, -z * kz, 'tiefe'), z: -z * kz }));
   box.append(tip, zurueck, auf, osm); let gross = false;
   const klein = { yaw: -.42, pitch: .24, zoom: 1.06 }, hochkant = { yaw: -.42, pitch: .3, zoom: 1.22 }; let start = klein; const b = blick[vulkan] ||= { ...klein };

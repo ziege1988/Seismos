@@ -76,6 +76,7 @@ export function querschnitt({ vulkan, punkte, ort, km, magma, form }) {
   }
 
   if (magma) {
+    if (MAGMA[vulkan].tiefer) svg.append(text(X(0) + 12, H - B - 7, '↑ Nachschub aus dem Erdmantel', { fill: '#e8c3a6', 'font-size': 10.5, 'text-anchor': 'start', ...saum }));
     const M = MAGMA[vulkan], t = M.teile.at(-1), name = M.name || 'Magma, geschätzt', stil = { fill: '#ffd9b8', ...saum };
     if (form) svg.append(text(Math.max(L + 58, X(M.mess.mitte[0])), M.mess.oben ? Y(M.mess.oben) - 7 : Math.min(H - B - 6, Y(M.mess.bis) + 14), name, stil)); else if (t) svg.append(text(X(0), X(t.r) - X(0) < 60 ? Y(t.bis) + 15 : Y((t.von + t.bis) / 2) + 4, name, stil));
   }
