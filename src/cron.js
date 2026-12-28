@@ -63,10 +63,11 @@ async function beben(env, v) {
   return `${st.length} Änderungen`;
 }
 
+// Zwei Minuten Rohsignal je Wert: im Mittel gleich wie fünf Minuten, aber deutlich weniger Rechenzeit.
 async function tremor(env, v) {
   const bis = Math.floor(Date.now() / (5 * MIN)) * 5 * MIN - 5 * MIN, c = VULKANE[v];
   for (const [s, skala] of Object.entries(c.stationen)) {
-    const b = await (await Q.hole(Q.signalUrl(s, bis - 5 * MIN, bis))).arrayBuffer();
+    const b = await (await Q.hole(Q.signalUrl(s, bis - 2 * MIN, bis))).arrayBuffer();
     const x = b.byteLength ? tremorRms(decodeMseed(b), skala) : null;
     if (!x) continue;
     await env.DB.prepare('INSERT OR REPLACE INTO tremor VALUES (?,?,?,?)').bind(v, s, bis, Math.round(x * 1000) / 1000).run();
