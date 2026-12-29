@@ -175,13 +175,13 @@ const FORM = {}; // gemessene Magmakörper
 async function abschnitt(v, kat, warten) {
   const box = h('section', { class: 'abschnitt', 'aria-label': K[kat] }, h('div', { class: 'kicker' }, K[kat]), h('p', { class: 'quelle' }, 'Wird geladen …'));
   let std = kat === 'beben' ? V[v].h : 24, nr = 0, sicht = SICHT[kat]?.[0][0], d;
-  const wahlen = { tiefe: 'schnitt', karte: 'raum', magma: v !== 'stromboli' }; // Am Stromboli liegen die Beben viel tiefer als der Magmaspeicher
+  const wahlen = { tiefe: 'schnitt', karte: 'raum', magma: { raum: true, schnitt: v !== 'stromboli' } }; // Am Stromboli liegen die Beben viel tiefer als der Magmaspeicher, der Querschnitt zeigt dort zuerst die Beben
   const male = () => {
     const zeit = ZEIT[kat] && h('div', { class: 'zeit', role: 'group', 'aria-label': 'Zeitraum ' + K[kat] }, ZEIT[kat].map(([x, t]) => h('button', { 'aria-pressed': String(x === std), onclick: () => { std = x; lade(); } }, t)));
     const wahl = SICHT[kat] && (kat !== 'hebung' || d.gesamt) && h('div', { class: 'sicht', role: 'group', 'aria-label': 'Ansicht ' + K[kat] }, SICHT[kat].map(([x, t]) => h('button', { 'aria-pressed': String(x === sicht), onclick: () => { sicht = x; male(); } }, t)));
     const U = { tiefe: [['schnitt', 'Querschnitt'], ['verlauf', 'Zeitverlauf']], karte: [['raum', '3D'], ['flach', 'Von oben']] }[sicht], jetzt = wahlen[sicht];
     const unter = U && h('div', { class: 'unterreiter' }, U.map(([x, t]) => h('button', { 'aria-pressed': String(x === jetzt), onclick: () => { wahlen[sicht] = x; male(); } }, t)),
-      (jetzt === 'schnitt' || jetzt === 'raum') && h('button', { class: 'glutwahl', 'aria-pressed': String(wahlen.magma), onclick: () => { wahlen.magma = !wahlen.magma; male(); } }, h('i'), 'Magma') || '');
+      (jetzt === 'schnitt' || jetzt === 'raum') && h('button', { class: 'glutwahl', 'aria-pressed': String(wahlen.magma[jetzt]), onclick: () => { wahlen.magma[jetzt] = !wahlen.magma[jetzt]; male(); } }, h('i'), 'Magma') || '');
     box.replaceChildren(...ansicht(v, kat, d, zeit, wahl, sicht, unter, wahlen).filter(x => x));
   };
   const lade = async () => {
@@ -209,9 +209,9 @@ function ansicht(v, kat, d, zeit, wahl, sicht, unter, wahlen) {
     const max = Math.max(...P.map(p => p.v)), g = v === 'flegrei' || v === 'vesuv';
     const info = [h('p', { class: 'quelle' }, `Eigene Auswertung · ${spanne}`, h('br'), v === 'laach' ? 'Erdbebenstation Bensberg, Universität zu Köln. Maßgeblich ist der Landeserdbebendienst Rheinland-Pfalz.' : g ? 'Vorläufige Daten · INGV, Osservatorio Vesuviano · GOSSIP' : 'Vorläufige Daten · INGV, Erdbebendienst (FDSN)'), tabelle(['Zeit', 'Tiefe', 'Magnitude'], [...P].reverse().slice(0, 150).map(p => [lang(p.t), p.tiefe == null ? '–' : zahl(p.tiefe) + ' km', zahl(p.v)]))];
     const fehlt = m => [m.ausserhalb && `${m.ausserhalb} ${m.ausserhalb === 1 ? 'liegt' : 'liegen'} außerhalb des Ausschnitts`, m.ohneOrt && `${m.ohneOrt} ${m.ohneOrt === 1 ? 'hat' : 'haben'} keine Ortsangabe`, m.tiefer && `${m.tiefer} ${m.tiefer === 1 ? 'liegt' : 'liegen'} tiefer im Erdmantel und ${m.tiefer === 1 ? 'erscheint' : 'erscheinen'} ohne Magma`].filter(Boolean).join(', ');
-    const M = MAGMA[v], magma = wahlen.magma && [h('h3', {}, 'Magma'), h('div', { class: 'text' }, h('p', {}, M.text), M.tiefer && h('p', {}, M.tiefer), h('p', {}, M.mantel + ' Der Mantel ist sehr heiß, aber größtenteils fest und nur zu einem kleinen Teil geschmolzen. Aus ihm stammt das Magma letztlich.'), h('p', {}, (M.mess ? 'Der Rand ist in Wirklichkeit fließend.' : 'Die Form ist schematisch. Bekannt ist nur der ungefähre Tiefenbereich.') + ' Gesteinsschichten und Schlote sind Illustration.')), h('p', { class: 'quelle' }, link(M.url, M.quelle), M.url2 && [h('br'), link(M.url2, M.quelle2)], M.url3 && [h('br'), link(M.url3, M.quelle3)], M.url4 && [h('br'), link(M.url4, M.quelle4)], h('br'), link(M.urlM, M.quelleM))];
+    const M = MAGMA[v], magma = wahlen.magma[wahlen[sicht]] && [h('h3', {}, 'Magma'), h('div', { class: 'text' }, h('p', {}, M.text), M.tiefer && h('p', {}, M.tiefer), h('p', {}, M.mantel + ' Der Mantel ist sehr heiß, aber größtenteils fest und nur zu einem kleinen Teil geschmolzen. Aus ihm stammt das Magma letztlich.'), h('p', {}, (M.mess ? 'Der Rand ist in Wirklichkeit fließend.' : 'Die Form ist schematisch. Bekannt ist nur der ungefähre Tiefenbereich.') + ' Gesteinsschichten und Schlote sind Illustration.')), h('p', { class: 'quelle' }, link(M.url, M.quelle), M.url2 && [h('br'), link(M.url2, M.quelle2)], M.url3 && [h('br'), link(M.url3, M.quelle3)], M.url4 && [h('br'), link(M.url4, M.quelle4)], h('br'), link(M.urlM, M.quelleM))];
     if (sicht === 'tiefe' && wahlen.tiefe === 'schnitt') {
-      const m = querschnitt({ vulkan: v, punkte: P, ort: V[v].krater, km: V[v].km, magma: wahlen.magma, form: FORM[v] }), f = fehlt(m);
+      const m = querschnitt({ vulkan: v, punkte: P, ort: V[v].krater, km: V[v].km, magma: wahlen.magma.schnitt, form: FORM[v] }), f = fehlt(m);
       return [...t, wahl, zeit, unter, achse('Tiefe (km)', 'Blick nach Norden'), m.box, f && h('p', { class: 'quelle' }, f + '.'),
         texte(K[kat], { ...d.tiefe, bild: [...d.tiefe.bild, `Der Schnitt läuft von West nach Ost durch ${v === 'flegrei' ? 'die Solfatara' : v === 'laach' ? 'den Laacher See' : 'den Vulkan'}. Beben nördlich und südlich davon sind auf diese Ebene übertragen. Unten steht die Entfernung in Kilometern.`, m.massstab ? 'Landschaft und Tiefe haben denselben Maßstab.' : 'Die Landschaft ist zur besseren Erkennbarkeit nicht im Maßstab der Tiefe gezeichnet.'] }, [magma, ...info, h('p', { class: 'quelle' }, 'Geländehöhen: SRTM über NASA GIBS')])];
     }
@@ -221,7 +221,7 @@ function ansicht(v, kat, d, zeit, wahl, sicht, unter, wahlen) {
     }
     if (sicht === 'karte' && wahlen.karte === 'raum') {
       const platz = h('div', { class: 'raumplatz' }, h('p', { class: 'quelle' }, '3D-Ansicht wird geladen …')), fuss = h('p', { class: 'quelle' }, 'Antippen öffnet die Karte groß.'), zusatz = h('p', {});
-      import('/raum.js').then(r => r.raumkarte({ vulkan: v, punkte: P, ort: V[v].krater, km: V[v].km, magma: wahlen.magma })).then(m => {
+      import('/raum.js').then(r => r.raumkarte({ vulkan: v, punkte: P, ort: V[v].krater, km: V[v].km, magma: wahlen.magma.raum })).then(m => {
         platz.replaceChildren(m.box); const f = fehlt(m); if (f) fuss.append(h('br'), f + '.');
         zusatz.textContent = m.massstab ? 'Höhe und Tiefe haben denselben Maßstab wie die Fläche.' : 'Höhe und Tiefe sind zur besseren Erkennbarkeit anders skaliert als die Fläche.';
       }).catch(e => platz.replaceChildren(h('p', { class: 'fehler' }, e.message)));
