@@ -220,10 +220,10 @@ function ansicht(v, kat, d, zeit, wahl, sicht, unter, wahlen) {
       return [...t, wahl, zeit, unter, achse('Tiefe (km)', O), diagramm({ von, bis, punkte: T, art: 'tiefe', max: 1, betont: p => p === top, marke: p => zahl(p.mag), kopf: p => `${zahl(p.v)} km tief`, tipp: p => `Magnitude ${zahl(p.mag)}`, titel: 'Tiefe der Beben' }), texte(K[kat], d.tiefe, info)];
     }
     if (sicht === 'karte' && wahlen.karte === 'raum') {
-      const platz = h('div', { class: 'raumplatz' }, h('p', { class: 'quelle' }, '3D-Ansicht wird geladen …')), fuss = h('p', { class: 'quelle' }, 'Antippen öffnet die Karte groß.' + (v === 'stromboli' && wahlen.magma.raum ? ' Mit zwei Fingern zoomst du zu den Magmakammern.' : '')), zusatz = h('p', {});
+      const platz = h('div', { class: 'raumplatz' }, h('p', { class: 'quelle' }, '3D-Ansicht wird geladen …')), fuss = h('p', { class: 'quelle' }, 'Antippen öffnet die Karte groß.' + (v === 'stromboli' && wahlen.magma.raum ? ' Ab 15 km ist die Tiefe gestaucht, damit auch die Beben ins Bild passen.' : '')), zusatz = h('p', {});
       import('/raum.js').then(r => r.raumkarte({ vulkan: v, punkte: P, ort: V[v].krater, km: V[v].km, magma: wahlen.magma.raum })).then(m => {
         platz.replaceChildren(m.box); const f = fehlt(m); if (f) fuss.append(h('br'), f + '.');
-        zusatz.textContent = m.massstab ? 'Höhe und Tiefe haben denselben Maßstab wie die Fläche.' : 'Höhe und Tiefe sind zur besseren Erkennbarkeit anders skaliert als die Fläche.';
+        zusatz.textContent = v === 'stromboli' && wahlen.magma.raum ? 'Bis 15 km Tiefe gilt derselbe Maßstab wie für die Fläche, darunter ist die Tiefe stark gestaucht. Der Berg ist rund doppelt so hoch gezeichnet, wie er ist.' : m.massstab ? 'Höhe und Tiefe haben denselben Maßstab wie die Fläche.' : 'Höhe und Tiefe sind zur besseren Erkennbarkeit anders skaliert als die Fläche.';
       }).catch(e => platz.replaceChildren(h('p', { class: 'fehler' }, e.message)));
       return [...t, wahl, zeit, unter, platz, fuss, texte(K[kat], d.karte, [h('div', { class: 'text' }, zusatz, h('p', {}, 'Die grauen Häuser zeigen Städte zur Orientierung. Ihre Fläche entspricht der echten bebauten Fläche nach OpenStreetMap, die einzelnen Häuser sind nur Symbole.')), magma, ...info, h('p', { class: 'quelle' }, 'Gelände: SRTM über NASA GIBS')])];
     }
