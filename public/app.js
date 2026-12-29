@@ -10,8 +10,8 @@ const TAFEL = document.documentElement.classList.contains('tafel'); let zugang =
 const V = {
   flegrei: { name: 'Campi Flegrei', ort: 'bei Neapel', dia: ['beben', 'hebung'], h: 24, p: [.82, .3], krater: { lat: 40.827, lon: 14.139, name: 'Solfatara' }, km: 9 },
   vesuv: { name: 'Vesuv', ort: 'bei Neapel', dia: ['beben'], h: 168, p: [.78, .36], krater: { lat: 40.821, lon: 14.426, name: 'Vesuv' }, km: 9 },
-  etna: { name: 'Ätna', ort: 'Sizilien', dia: ['beben', 'tremor', 'waerme', 'so2'], cam: true, h: 720, p: [.86, .26], krater: { lat: 37.751, lon: 14.994, name: 'Ätna' }, km: 50 },
-  stromboli: { name: 'Stromboli', ort: 'Äolische Inseln', dia: ['tremor', 'waerme', 'beben'], cam: true, h: 2160, p: [.76, .28], krater: { lat: 38.789, lon: 15.213, name: 'Stromboli' }, km: 30 },
+  etna: { name: 'Ätna', ort: 'Sizilien', dia: ['beben', 'tremor', 'waerme', 'so2'], cam: ['Emov', 'Emot'], h: 720, p: [.86, .26], krater: { lat: 37.751, lon: 14.994, name: 'Ätna' }, km: 50 },
+  stromboli: { name: 'Stromboli', ort: 'Äolische Inseln', dia: ['tremor', 'waerme', 'beben'], cam: ['Scv', 'Sct'], h: 2160, p: [.76, .28], krater: { lat: 38.789, lon: 15.213, name: 'Stromboli' }, km: 30 },
   laach: { name: 'Laacher See', ort: 'Osteifel', dia: ['beben'], h: 2160, p: [.84, .32], krater: { lat: 50.412, lon: 7.270, name: 'Laacher See' }, km: 24 },
 };
 const K = { beben: 'Beben', hebung: 'Bodenhebung', tremor: 'Tremor', waerme: 'Wärme', so2: 'Schwefeldioxid' };
@@ -109,6 +109,23 @@ function forschungsfenster(f) {
     h('button', { class: 'knopf', onclick: kopie }, 'Liste für den Chat kopieren'), st);
 }
 
+/** Steht die Sonne am Vulkan höher als drei Grad unter dem Horizont? Dann zeigt die Sichtkamera etwas. */
+const hell = ({ lat, lon }, t) => {
+  const r = Math.PI / 180, tage = t / TAG - 10957.5, L = (280.46 + .9856474 * tage) * r, g = (357.528 + .9856003 * tage) * r, l = L + (1.915 * Math.sin(g) + .02 * Math.sin(2 * g)) * r, e = 23.439 * r;
+  const dek = Math.asin(Math.sin(e) * Math.sin(l)), ra = Math.atan2(Math.cos(e) * Math.sin(l), Math.cos(l)), stunde = (280.46062 + 360.98564737 * tage + lon) * r - ra;
+  return Math.asin(Math.sin(lat * r) * Math.sin(dek) + Math.cos(lat * r) * Math.cos(dek) * Math.cos(stunde)) > -3 * r;
+};
+/** Webcam auf der Tablet-Übersicht: tags Sichtkamera, nachts Wärmekamera, alle drei Minuten neu. */
+function webcam(v) {
+  const im = h('img', { alt: '' }), text = h('span', {}, V[v].name), k = h('a', { class: 'webcam ' + v, href: `#/${v}/webcams`, 'aria-label': `Webcams ${V[v].name}` }, im, text); let n, cam, t;
+  const lade = () => { t = Math.floor((Date.now() - n * 18e4) / 18e4) * 18e4; im.src = kameraUrl(cam, t); };
+  const neu = () => { n = 2; cam = V[v].cam[hell(V[v].krater, Date.now()) ? 0 : 1]; lade(); };
+  im.addEventListener('load', () => { im.hidden = false; text.textContent = `${V[v].name} · ${CAM[cam]} · ${uhr(t)} Uhr`; });
+  im.addEventListener('error', () => { if (n < 8) { n++; lade(); } else { im.hidden = true; text.textContent = `${V[v].name} · gerade kein Kamerabild`; } });
+  neu(); const iv = setInterval(() => { if (!document.hidden) neu(); }, 18e4); aufraeumen.push(() => clearInterval(iv));
+  return k;
+}
+
 async function start() {
   const [d, f] = await Promise.all([api('uebersicht'), api('forschung').catch(e => { if (e instanceof Anmeldung) throw e; return null; })]), neu = f?.funde.length > 0, ruhig = d.filter(k => !k.warnungen.length).map(k => k.name);
   // Das Info-Fenster öffnet sich je Prüfung einmal von selbst, danach bleibt die Zeile unter den Warnmeldungen.
@@ -124,7 +141,7 @@ async function start() {
       k.warnungen.map(w => h('button', { class: 'meldung s' + w.stufe, 'aria-haspopup': 'dialog', onclick: () => warnfenster(k, w) }, h('i'), h('b', {}, w.titel))))),
     ruhig.length ? h('p', { class: 'ruhig' }, `${new Intl.ListFormat('de').format(ruhig)}: keine Warnmeldungen.`) : '');
   const neues = neu ? h('div', { class: 'zeilen' }, h('button', { 'aria-haspopup': 'dialog', onclick: () => forschungsfenster(f) }, h('b', {}, 'Neues zu den Magmakammern'), h('span', {}, String(f.funde.length)))) : '';
-  return TAFEL ? [kopf(), ...wand('uebersicht', [karten, h('div', {}, warnungen, neues, hinweis)])] : [kopf(), karten, warnungen, neues, hinweis];
+  return TAFEL ? [kopf(), ...wand('uebersicht', [karten, h('div', { class: 'seite' }, warnungen, neues), Object.keys(V).filter(v => V[v].cam).map(webcam), h('p', { class: 'hinweis' }, hinweis.textContent, ' Kamerabilder: INGV, Osservatorio Etneo (CC BY 4.0).')])] : [kopf(), karten, warnungen, neues, hinweis];
 }
 
 const kopfVulkan = (v, b) => { const [k, ...z] = titelzeile(v, b); return TAFEL ? [k, h('div', { class: 'titelzeile' }, z)] : [k, ...z]; };
@@ -258,7 +275,7 @@ async function so2(v) {
     }, [h('p', { class: 'quelle' }, 'Sentinel-5P/TROPOMI über NASA GIBS · Werte aus den Kartenfarben geschätzt'), tabelle(['Tag', 'DU'], [...P].reverse().map(p => [tag(p.t), zahl(p.v)]))])];
 }
 
-const CAM = { Sct: 'Wärmekamera', Emot: 'Wärmekamera', Emov: 'Sichtkamera' };
+const CAM = { Sct: 'Wärmekamera', Emot: 'Wärmekamera', Emov: 'Sichtkamera', Scv: 'Sichtkamera' };
 function lupe(src, text) {
   const d = document.getElementById('lupe');
   d.replaceChildren(kreuz(d), h('img', { src, alt: text }), h('p', {}, text)); d.showModal();

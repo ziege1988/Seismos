@@ -6,16 +6,24 @@ main { max-width: 1400px; padding: 10px 24px 24px; }
 #blatt { max-width: 640px; margin: auto; border-radius: 24px; padding-bottom: 24px; max-height: 90vh; }
 .reiter { margin: 0; padding: 0; }
 
+/* Ausschnitt um den Gipfel */
+.webcam { position: relative; display: block; margin: 0; min-height: 0; aspect-ratio: 2; overflow: hidden; border-radius: 18px; background: #05081a; }
+.webcam img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 72%; }
+.webcam.stromboli img { object-position: 50% 15%; }
+.webcam span { position: absolute; left: 10px; bottom: 10px; padding: 4px 10px; border-radius: 10px; background: rgba(5,8,26,.78); font-size: 13px; }
+
 @media (min-width: 800px) {
   .kopf { padding-bottom: 6px; }
-  /* Übersicht: Vulkane links, Warnmeldungen rechts */
-  .wand.uebersicht { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 30%); gap: 0 24px; align-items: start; margin-top: 16px; }
-  .uebersicht .karten { grid-template-columns: 1fr 1fr; margin: 0; }
-  .uebersicht .karte { grid-template-columns: minmax(0, 1fr) 46%; min-height: clamp(170px, calc((100vh - 122px) / 3), 236px); align-content: space-between; }
-  .uebersicht .vorschau { min-height: 118px; }
+  /* Übersicht: Vulkane links, Warnmeldungen rechts, unten neben dem fünften Vulkan die beiden Webcams */
+  .wand.uebersicht { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(280px, 30%); grid-template-rows: repeat(3, minmax(clamp(168px, calc((100vh - 166px) / 3), 240px), auto)); gap: 12px; margin-top: 14px; }
+  .uebersicht .karten { display: contents; }
+  .uebersicht .karte { grid-template-columns: minmax(0, 1fr) 46%; align-content: space-between; }
+  .uebersicht .vorschau { min-height: 96px; }
   .uebersicht .funke { flex: 1; max-height: 130px; }
+  .uebersicht .seite { grid-column: 3; grid-row: 1 / 3; margin-left: 12px; contain: size; overflow-y: auto; scrollbar-width: none; padding-bottom: 16px; -webkit-mask: linear-gradient(#000 calc(100% - 20px), transparent); mask: linear-gradient(#000 calc(100% - 20px), transparent); } /* bei vielen Meldungen scrollt nur diese Spalte */
   .uebersicht .warnungen > h2 { margin-top: 0; }
-  .uebersicht .hinweis { font-size: 12.5px; }
+  .uebersicht .webcam { aspect-ratio: auto; }
+  .uebersicht .hinweis { grid-column: 1 / -1; margin: 0; font-size: 11.5px; line-height: 1.35; }
   /* Name, Ort und Bereiche in einer Zeile */
   .titelzeile { display: flex; align-items: center; gap: 0 22px; margin-top: 8px; }
   .titelzeile h1 { margin: 0; font-size: 32px; display: flex; align-items: baseline; gap: 10px; }
