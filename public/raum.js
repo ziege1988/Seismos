@@ -126,10 +126,12 @@ export async function raumkarte({ vulkan, punkte, ort, km, magma }) {
   const P = punkte.filter(p => p.lat != null && p.lon != null && p.tiefe != null).map(p => ({ p, x: (p.lon - ort.lon) * gx, y: (p.lat - ort.lat) * gy, z: Math.max(0, p.tiefe) }));
   const weit = P.map(q => Math.max(Math.abs(q.x), Math.abs(q.y))).sort((a, b) => a - b), R = Math.min(G.km, Math.max(km / 2, ORTE[vulkan].weit || 0, magma ? magmaBreite(vulkan) : 0, (weit[Math.ceil(weit.length * .95) - 1] || 0) * 1.1));
   let drin = P.filter(q => Math.max(Math.abs(q.x), Math.abs(q.y)) <= R); const ausserhalb = P.length - drin.length, mt = magma ? magmaTiefe(vulkan) : 0;
-  // Mit Magma endet die Zeichnung am Erdmantel, tiefere Beben zeigt die Ansicht ohne Magma.
-  const nah = magma, alleN = drin.length; if (nah) drin = drin.filter(q => q.z <= mt);
-  const max = Math.max(1, mt, ...drin.map(q => q.z)), s = schritt(max), unten = mt || Math.ceil(max / s - 1e-9) * s;
-  const kz = Math.min(1 / R, 1.25 / unten), hoch = G.hoch / 1000;
+  // Am Stromboli liegen fast alle Beben weit im Erdmantel. Nur dort reicht die Zeichnung mit Magma bis mindestens 300 km, der Mantel ist vorn offen und der Zoom führt zu den Kammern.
+  const tief = magma && vulkan === 'stromboli';
+  // Sonst endet die Zeichnung mit Magma am Erdmantel, tiefere Beben zeigt die Ansicht ohne Magma.
+  const nah = magma && !tief, alleN = drin.length; if (nah) drin = drin.filter(q => q.z <= mt);
+  const max = Math.max(1, tief ? 300 : mt, ...drin.map(q => q.z)), s = schritt(max), unten = !tief && mt || Math.ceil(max / s - 1e-9) * s;
+  const kz = Math.min(1 / R, (tief ? 2 : 1.25) / unten), hoch = G.hoch / 1000;
 
   // Höhe an einer Stelle, bilinear aus dem Raster
   const hoehe = (x, y) => { const u = Math.max(0, Math.min(G.n - 1.001, (x / G.km + 1) / 2 * (G.n - 1))), v = Math.max(0, Math.min(G.n - 1.001, (1 - y / G.km) / 2 * (G.n - 1))), i = u | 0, j = v | 0, a = u - i, b = v - j, w = (p, q) => roh[q * G.n + p]; return (w(i, j) * (1 - a) * (1 - b) + w(i + 1, j) * a * (1 - b) + w(i, j + 1) * (1 - a) * b + w(i + 1, j + 1) * a * b) / 255 * hoch; };
@@ -144,10 +146,10 @@ export async function raumkarte({ vulkan, punkte, ort, km, magma }) {
   const ort3 = q => [q.x / R, q.y / R, -q.z * kz], pkt = new Float32Array(ordnung.flatMap(q => [...ort3(q), q === top ? 46 : 5 + Math.max(0, q.p.v) * 4, q === top ? 2 : drin.length > 150 ? .6 : .85]));
   // Rahmen: Bodenquadrat, Kanten und je Tiefenmarke ein Ring
   const ring = z => { const e = [[-1, -1], [1, -1], [1, 1], [-1, 1]]; return e.flatMap((a, i) => [...a, z, ...e[(i + 1) % 4], z]); }, B = -unten * kz, marken = []; for (let z = s; z <= unten + 1e-9; z += s) marken.push(z);
-  const lin = new Float32Array([...ring(B), ...ring(0), ...[[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(e => [...e, 0, ...e, B]), ...marken.filter(z => z < unten - 1e-6).flatMap(z => ring(-z * kz)), ...(top ? [...ort3(top).slice(0, 2), 0, ...ort3(top)] : [])]), fest = 24;
+  const lin = new Float32Array([...ring(B), ...ring(0), ...[[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(e => [...e, 0, ...e, B]), ...marken.filter(z => z < unten - 1e-6).flatMap(z => ring(-z * kz)), ...(tief ? drin.filter(q => q !== top).flatMap(q => [...ort3(q).slice(0, 2), 0, ...ort3(q)]) : []), ...(top ? [...ort3(top).slice(0, 2), 0, ...ort3(top)] : [])]), fest = 24;
   const glut = magma ? MAGMA[vulkan].teile.map(t => { const d = koerper(t, R, kz); return { d, n: d.length / 7 }; }) : [];
-  if (magma) for (const [a, o, strich] of schlote(vulkan)) { const oben = o == null ? hoehe(0, 0) * kh : -o * kz, d = rohr(-Math.min(a, unten) * kz, oben, .017, o != null && !MAGMA[vulkan].teile.some(t => o >= t.von), strich); glut.push({ d, n: d.length / 7 }); }
-  if (magma) { const d = platte(-MAGMA[vulkan].moho * kz, -unten * kz); glut.push({ d, n: d.length / 7 }); }
+  if (magma) for (const [a, o, strich] of schlote(vulkan)) { const oben = o == null ? hoehe(0, 0) * kh : -o * kz, d = rohr(-Math.min(a, unten) * kz, oben, tief ? .007 : .017, o != null && !MAGMA[vulkan].teile.some(t => o >= t.von), strich); glut.push({ d, n: d.length / 7 }); }
+  if (magma) { const d = platte(-MAGMA[vulkan].moho * kz, -unten * kz); glut.push({ d, n: d.length / 7, offen: tief }); }
   if (form) { const d = ausMessung(form, R, kz); glut.push({ d, n: d.length / 7 }); }
 
   const box = h('div', 'raum'), c = h('canvas'), tip = h('div', 'tipp'), zurueck = h('button', 'heim', 'Zurücksetzen'), auf = h('button', 'auf', 'Groß öffnen'), osm = h('a', 'osm', '© OpenStreetMap-Mitwirkende'); tip.hidden = true; zurueck.hidden = true;
@@ -174,7 +176,7 @@ export async function raumkarte({ vulkan, punkte, ort, km, magma }) {
   const haeuser = new Float32Array(staedte.reduce((n, t) => n + t.d.length, 0)); staedte.reduce((n, t) => { haeuser.set(t.d, n); return n + t.d.length; }, 0);
   const tiefen = [0, ...marken].map(z => ({ ...schild(de(z, z % 1 ? 1 : 0) + ' km', 0, 0, -z * kz, 'tiefe'), z: -z * kz }));
   box.append(tip, zurueck, auf, osm); let gross = false;
-  const steil = { laach: .26, etna: .12 }[vulkan] || 0, klein = { yaw: -.42, pitch: .24 + steil, zoom: 1.06 }, hochkant = { yaw: -.42, pitch: .3 + steil, zoom: 1.22 }; /* Laacher See steiler, sonst verdeckt der Kraterrand das Wasser */ let start = klein; const b = blick[vulkan] ||= { ...klein };
+  const steil = { laach: .26, etna: .12 }[vulkan] || 0, klein = { yaw: -.42, pitch: .24 + steil, zoom: tief ? .96 : 1.06 }, hochkant = { yaw: -.42, pitch: .3 + steil, zoom: 1.22 }; /* Laacher See steiler, sonst verdeckt der Kraterrand das Wasser */ let start = klein; const b = blick[vulkan + (tief ? '-tief' : '')] ||= { ...klein };
 
   const gl = c.getContext('webgl', { antialias: true, alpha: true, premultipliedAlpha: true }); if (!gl) throw new Error('Dieses Gerät kann die 3D-Ansicht nicht darstellen.');
   vorige?.(); vorige = () => gl.getExtension('WEBGL_lose_context')?.loseContext();
@@ -193,25 +195,27 @@ export async function raumkarte({ vulkan, punkte, ort, km, magma }) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   }
   const attr = (pr, n, g, schrittw, ab) => { const l = pr.a(n); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, g, gl.FLOAT, false, schrittw * 4, ab * 4); return l; };
+  // Höhe, auf die die Kamera schaut: die Mitte des Blocks, in der tiefen Ansicht beim Heranzoomen zunehmend die Kammern
+  const blickhoehe = () => { const m = (gipfel * kh + B) / 2 - .1; if (!tief) return m; const t = Math.max(0, Math.min(1, (b.zoom - start.zoom) / 2)); return m + (-6 * kz - m) * t * t * (3 - 2 * t); };
   function male() {
     geplant = 0; if (!box.isConnected || gl.isContextLost()) return;
     const w = c.clientWidth, hh = c.clientHeight, q = Math.min(devicePixelRatio || 1, 2); if (!w) return;
     if (c.width !== Math.round(w * q) || c.height !== Math.round(hh * q)) { c.width = Math.round(w * q); c.height = Math.round(hh * q); }
-    const k = kamera(b.yaw, b.pitch, b.zoom, w / hh, (gipfel * kh + B) / 2 - .1), mvpN = mvp = k.mvp;
+    const k = kamera(b.yaw, b.pitch, b.zoom, w / hh, blickhoehe()), mvpN = mvp = k.mvp;
     gl.viewport(0, 0, c.width, c.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST);
     const frei = l => l.forEach(x => gl.disableVertexAttribArray(x));
-    { gl.useProgram(X.wan.p); gl.bindBuffer(gl.ARRAY_BUFFER, X.bw); const lw = [attr(X.wan, 'p', 4, 4, 0)]; gl.uniformMatrix4fv(X.wan.u('m'), false, mvpN); gl.uniform1f(X.wan.u('tief'), unten * kz); gl.uniform3fv(X.wan.u('c'), SCHICHT.flatMap(c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255)));
-      const a = k.auge, mz = (gipfel * kh + B) / 2 - .1, ort = [a[0] * 5.2, a[1] * 5.2, mz + a[2] * 5.2]; if (ort[2] > B) gl.drawArrays(gl.TRIANGLE_STRIP, 4 * 2 * N, 4); W4.forEach(([x, y], s) => { if (x * ort[0] + y * ort[1] < 1) gl.drawArrays(gl.TRIANGLE_STRIP, s * 2 * N, 2 * N); }); frei(lw); }
-    gl.useProgram(X.lin.p); gl.bindBuffer(gl.ARRAY_BUFFER, X.bl); let l = [attr(X.lin, 'p', 3, 3, 0)]; gl.uniformMatrix4fv(X.lin.u('m'), false, mvpN);
+    { gl.useProgram(X.wan.p); gl.bindBuffer(gl.ARRAY_BUFFER, X.bw); const lw = [attr(X.wan, 'p', 4, 4, 0)]; gl.uniformMatrix4fv(X.wan.u('m'), false, mvpN); gl.uniform1f(X.wan.u('tief'), (tief ? MAGMA[vulkan].moho : unten) * kz); gl.uniform3fv(X.wan.u('c'), SCHICHT.flatMap(c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255)));
+      const a = k.auge, mz = blickhoehe(), ort = [a[0] * 5.2, a[1] * 5.2, mz + a[2] * 5.2]; if (ort[2] > B) gl.drawArrays(gl.TRIANGLE_STRIP, 4 * 2 * N, 4); W4.forEach(([x, y], s) => { if (x * ort[0] + y * ort[1] < 1) gl.drawArrays(gl.TRIANGLE_STRIP, s * 2 * N, 2 * N); }); frei(lw); }
+    let l; const linien = () => { gl.useProgram(X.lin.p); gl.bindBuffer(gl.ARRAY_BUFFER, X.bl); l = [attr(X.lin, 'p', 3, 3, 0)]; gl.uniformMatrix4fv(X.lin.u('m'), false, mvpN);
     const n = lin.length / 3, spur = top ? 2 : 0; gl.uniform4f(X.lin.u('f'), .56, .61, .83, .5); gl.drawArrays(gl.LINES, 0, fest); gl.uniform4f(X.lin.u('f'), .56, .61, .83, .2); gl.drawArrays(gl.LINES, fest, n - fest - spur);
-    if (spur) { gl.uniform4f(X.lin.u('f'), .91, .71, .47, .6); gl.drawArrays(gl.LINES, n - 2, 2); } frei(l);
+    if (spur) { gl.uniform4f(X.lin.u('f'), .91, .71, .47, .6); gl.drawArrays(gl.LINES, n - 2, 2); } frei(l); }; if (!tief) linien();
     if (magma) {
       gl.useProgram(X.mag.p); gl.uniformMatrix4fv(X.mag.u('m'), false, mvpN); gl.uniform3fv(X.mag.u('auge'), k.auge);
       // Licht kommt von links oben hinter der Kamera und dreht mit, dadurch bleibt die Wölbung aus jeder Richtung sichtbar
       const [ax, ay, az] = k.auge, q = Math.hypot(ax, ay) || 1, li = [ax * .55 + ay / q * .55, ay * .55 - ax / q * .55, az * .55 + .65], ll = Math.hypot(...li); gl.uniform3fv(X.mag.u('licht'), li.map(x => x / ll));
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
-      for (const g of glut) { gl.bindBuffer(gl.ARRAY_BUFFER, g.b); l = [attr(X.mag, 'p', 3, 7, 0), attr(X.mag, 'n', 3, 7, 3), attr(X.mag, 'k', 1, 7, 6)]; gl.drawArrays(gl.TRIANGLES, 0, g.n); frei(l); }
-      gl.disable(gl.DEPTH_TEST); gl.clear(gl.DEPTH_BUFFER_BIT);
+      for (const g of glut) { gl.bindBuffer(gl.ARRAY_BUFFER, g.b); l = [attr(X.mag, 'p', 3, 7, 0), attr(X.mag, 'n', 3, 7, 3), attr(X.mag, 'k', 1, 7, 6)]; if (g.offen) { gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT); } gl.drawArrays(gl.TRIANGLES, 0, g.n); gl.disable(gl.CULL_FACE); frei(l); }
+      gl.disable(gl.DEPTH_TEST); gl.clear(gl.DEPTH_BUFFER_BIT); if (tief) linien();
     }
     gl.useProgram(X.pkt.p); gl.bindBuffer(gl.ARRAY_BUFFER, X.bp); l = [attr(X.pkt, 'p', 4, 5, 0), attr(X.pkt, 'a', 1, 5, 4)]; gl.uniformMatrix4fv(X.pkt.u('m'), false, mvpN); gl.uniform1f(X.pkt.u('q'), q * 5.2 * Math.sqrt(b.zoom)); gl.drawArrays(gl.POINTS, 0, ordnung.length); frei(l);
     // Gelände zuletzt und durchscheinend: erst nur Tiefe, dann Farbe, damit sich Hänge nicht doppelt überlagern
@@ -237,7 +241,7 @@ export async function raumkarte({ vulkan, punkte, ort, km, magma }) {
 
   // Ein Finger dreht (senkrecht wischen scrollt weiter die Seite), zwei Finger zoomen, kippen und drehen. Maus: ziehen und Rad.
   const F = new Map(); let weg = 0;
-  const dreh = d => { b.yaw += d; }, kipp = d => { b.pitch = Math.max(.02, Math.min(1.5, b.pitch + d)); }, zoome = f => { b.zoom = Math.max(.6, Math.min(6, b.zoom * f)); };
+  const dreh = d => { b.yaw += d; }, kipp = d => { b.pitch = Math.max(.02, Math.min(1.5, b.pitch + d)); }, zoome = f => { b.zoom = Math.max(.6, Math.min(tief ? 14 : 6, b.zoom * f)); };
   c.addEventListener('pointerdown', e => { if (!F.size) weg = 0; F.set(e.pointerId, [e.clientX, e.clientY]); if (e.pointerType === 'mouse') c.setPointerCapture(e.pointerId); });
   c.addEventListener('pointermove', e => {
     const a = F.get(e.pointerId); if (!a) return; const n = [e.clientX, e.clientY], dx = n[0] - a[0], dy = n[1] - a[1]; weg += Math.abs(dx) + Math.abs(dy);

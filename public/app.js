@@ -220,7 +220,7 @@ function ansicht(v, kat, d, zeit, wahl, sicht, unter, wahlen) {
       return [...t, wahl, zeit, unter, achse('Tiefe (km)', O), diagramm({ von, bis, punkte: T, art: 'tiefe', max: 1, betont: p => p === top, marke: p => zahl(p.mag), kopf: p => `${zahl(p.v)} km tief`, tipp: p => `Magnitude ${zahl(p.mag)}`, titel: 'Tiefe der Beben' }), texte(K[kat], d.tiefe, info)];
     }
     if (sicht === 'karte' && wahlen.karte === 'raum') {
-      const platz = h('div', { class: 'raumplatz' }, h('p', { class: 'quelle' }, '3D-Ansicht wird geladen …')), fuss = h('p', { class: 'quelle' }, 'Antippen öffnet die Karte groß.'), zusatz = h('p', {});
+      const platz = h('div', { class: 'raumplatz' }, h('p', { class: 'quelle' }, '3D-Ansicht wird geladen …')), fuss = h('p', { class: 'quelle' }, 'Antippen öffnet die Karte groß.' + (v === 'stromboli' && wahlen.magma.raum ? ' Mit zwei Fingern zoomst du zu den Magmakammern.' : '')), zusatz = h('p', {});
       import('/raum.js').then(r => r.raumkarte({ vulkan: v, punkte: P, ort: V[v].krater, km: V[v].km, magma: wahlen.magma.raum })).then(m => {
         platz.replaceChildren(m.box); const f = fehlt(m); if (f) fuss.append(h('br'), f + '.');
         zusatz.textContent = m.massstab ? 'Höhe und Tiefe haben denselben Maßstab wie die Fläche.' : 'Höhe und Tiefe sind zur besseren Erkennbarkeit anders skaliert als die Fläche.';
